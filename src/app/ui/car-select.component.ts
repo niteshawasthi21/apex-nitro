@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 import { CARS, carById, effectiveStats, STAT_KEYS, STAT_LABELS } from '../core/data';
-import { isCarUnlocked, SaveData, upgradesFor } from '../core/save';
+import { isCarUnlocked, equippedFor, SaveData } from '../core/save';
 
 @Component({
   selector: 'app-car-select',
@@ -97,7 +97,7 @@ export class CarSelectComponent {
 
   protected readonly rows = computed(() => {
     const car = this.car();
-    const stats = effectiveStats(car, upgradesFor(this.save(), car.id));
+    const stats = effectiveStats(car, equippedFor(this.save(), car.id));
     return STAT_KEYS.map((key) => ({
       key,
       label: STAT_LABELS[key],

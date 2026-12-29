@@ -9,15 +9,18 @@ import {
   CylinderGeometry,
   DoubleSide,
   Group,
+  Mesh,
+  MeshBasicMaterial,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
+  PlaneGeometry,
   RingGeometry,
   Sprite,
   SpriteMaterial,
   TorusGeometry,
   Vector3,
 } from 'three';
-import { BodyStyle } from '../../core/data';
+import { BodyStyle, CarCosmetics, defaultCosmetics } from '../../core/data';
 import { CarRig } from '../../car3d/car-rig';
 import { PartBin, gridGeometry } from '../../car3d/model/geometry-utils';
 import { canvasTexture, MATERIAL_NAMES } from '../../car3d/model/materials';
@@ -264,10 +267,139 @@ function loftBody(style: Exclude<BodyStyle, 'vertex'>, paint: string): Group {
   return car;
 }
 
-export function buildCar(body: BodyStyle, paint: string, detail = 1): CarRig {
+const RIM_COLORS: Record<CarCosmetics['rims'], number> = {
+  stock: 0xb8bec8,
+  'matte-black': 0x1c1f24,
+  gold: 0xeab308,
+  cyan: 0x00e5ff,
+  crimson: 0xef4444,
+};
+
+const GLOW_COLORS: Record<Exclude<CarCosmetics['underglow'], 'none'>, number> = {
+  cyan: 0x00e5ff,
+  purple: 0xa855f7,
+  amber: 0xf59e0b,
+  crimson: 0xff3d71,
+  emerald: 0x10b981,
+};
+
+function applyCosmetics(rig: CarRig, body: BodyStyle, cosmetics: CarCosmetics): void {
+  const m = (shared ??= createShared());
+  const parent = rig.model.getObjectByName('chassis') ?? rig.model;
+  const rearZ = body === 'vertex' ? -2.18 : SHAPES[body].body[0][0] + 0.08;
+  const frontZ = body === 'vertex' ? 2.25 : SHAPES[body].body[SHAPES[body].body.length - 1][0];
+  const deckY = body === 'vertex' ? 0.92 : SHAPES[body].body[0][5];
+
+  // 1. Rim finish
+  if (cosmetics.rims !== 'stock') {
+    const rimMat = new MeshStandardMaterial({
+      color: RIM_COLORS[cosmetics.rims],
+      metalness: cosmetics.rims === 'matte-black' ? 0.4 : 0.9,
+      roughness: cosmetics.rims === 'matte-black' ? 0.75 : 0.25,
+    });
+    for (const id of ['FL', 'FR', 'RL', 'RR']) {
+      const w = rig.model.getObjectByName(`wheel_${id}`);
+      w?.traverse((o) => {
+        if (o instanceof Mesh && !Array.isArray(o.material) && o.material.name === 'Alloy') {
+          o.material = rimMat;
+        }
+      });
+    }
+  }
+
+  // 2. Custom spoiler
+  if (cosmetics.spoiler !== 'stock') {
+    const wing = new Group();
+    const carbon = new MeshStandardMaterial({ color: 0x181b22, roughness: 0.35, metalness: 0.5 });
+    const accent = new MeshStandardMaterial({ color: 0x00e5ff, emissive: 0x00e5ff, emissiveIntensity: 0.6 });
+    if (cosmetics.spoiler === 'lip') {
+      const blade = new Mesh(new BoxGeometry(1.5, 0.06, 0.24), carbon);
+      blade.position.set(0, deckY + 0.06, rearZ);
+      wing.add(blade);
+    } else if (cosmetics.spoiler === 'gt-wing' || cosmetics.spoiler === 'carbon') {
+      const width = cosmetics.spoiler === 'carbon' ? 2.02 : 1.86;
+      const blade = new Mesh(new BoxGeometry(width, 0.05, 0.38), carbon);
+      blade.rotation.x = -0.1;
+      blade.position.set(0, deckY + 0.36, rearZ - 0.08);
+      wing.add(blade);
+      for (const sx of [-0.55, 0.55]) {
+        const strut = new Mesh(new BoxGeometry(0.05, 0.36, 0.14), carbon);
+        strut.position.set(sx, deckY + 0.18, rearZ - 0.04);
+        wing.add(strut);
+      }
+      if (cosmetics.spoiler === 'carbon') {
+        for (const sx of [-width / 2, width / 2]) {
+          const endplate = new Mesh(new BoxGeometry(0.04, 0.22, 0.44), accent);
+          endplate.position.set(sx, deckY + 0.36, rearZ - 0.08);
+          wing.add(endplate);
+        }
+      }
+    }
+    parent.add(wing);
+  }
+
+  // 3. Body Kit (front splitter, side skirts, rear diffuser)
+  if (cosmetics.bodyKit !== 'stock') {
+    const kitMat = new MeshStandardMaterial({ color: 0x151820, roughness: 0.45, metalness: 0.4 });
+    const wide = cosmetics.bodyKit === 'pro' ? 0.12 : 0;
+    const splitter = new Mesh(new BoxGeometry(1.85 + wide * 2, 0.05, 0.42), kitMat);
+    splitter.position.set(0, 0.14, frontZ + 0.06);
+    const diffuser = new Mesh(new BoxGeometry(1.75 + wide * 2, 0.12, 0.34), kitMat);
+    diffuser.position.set(0, 0.16, rearZ - 0.08);
+    parent.add(splitter, diffuser);
+    for (const sx of [-1, 1]) {
+      const skirt = new Mesh(new BoxGeometry(0.14 + wide, 0.08, 2.5), kitMat);
+      skirt.position.set(sx * (0.98 + wide * 0.5), 0.15, 0);
+      parent.add(skirt);
+    }
+  }
+
+  // 4. Decals (hood/roof stripes or side flash)
+  if (cosmetics.decal !== 'none') {
+    const decalMat = new MeshStandardMaterial({ color: 0xf4f6fa, roughness: 0.25, metalness: 0.2 });
+    const yTop = body === 'vertex' ? 1.15 : deckY + 0.04;
+    if (cosmetics.decal === 'single-stripe') {
+      const s = new Mesh(new BoxGeometry(0.24, 0.02, 2.6), decalMat);
+      s.position.set(0, yTop, 0.1);
+      parent.add(s);
+    } else if (cosmetics.decal === 'dual-stripe') {
+      for (const sx of [-0.18, 0.18]) {
+        const s = new Mesh(new BoxGeometry(0.12, 0.02, 2.6), decalMat);
+        s.position.set(sx, yTop, 0.1);
+        parent.add(s);
+      }
+    } else if (cosmetics.decal === 'side-flash') {
+      for (const sx of [-1, 1]) {
+        const s = new Mesh(new BoxGeometry(0.02, 0.14, 2.2), decalMat);
+        s.position.set(sx * 0.99, 0.48, 0);
+        parent.add(s);
+      }
+    }
+  }
+
+  // 5. Neon Underglow
+  if (cosmetics.underglow !== 'none') {
+    const glowMat = new MeshBasicMaterial({
+      map: m.glowTexture,
+      color: GLOW_COLORS[cosmetics.underglow],
+      transparent: true,
+      opacity: 0.85,
+      blending: AdditiveBlending,
+      depthWrite: false,
+      side: DoubleSide,
+    });
+    const under = new Mesh(new PlaneGeometry(3.4, 5.4), glowMat);
+    under.rotation.x = -Math.PI / 2;
+    under.position.y = 0.04;
+    rig.root.add(under);
+  }
+}
+
+export function buildCar(body: BodyStyle, paint: string, detail = 1, cosmetics: CarCosmetics = defaultCosmetics()): CarRig {
   const model = body === 'vertex' ? buildSupercar({ paint, detail }) : loftBody(body, paint);
   const rig = new CarRig(model);
   rig.root.rotation.order = 'YXZ';
+  applyCosmetics(rig, body, cosmetics);
   const m = (shared ??= createShared());
   const rearZ = body === 'vertex' ? -2.34 : SHAPES[body].body[0][0] - 0.1;
   const y = body === 'vertex' ? 0.7 : SHAPES[body].body[0][3] + 0.04;

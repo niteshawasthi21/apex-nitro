@@ -1,6 +1,6 @@
 /** Draws one Race: car models, chase camera and effects. Reads the simulation, never writes it. */
 import { PerspectiveCamera, Scene, Vector3 } from 'three';
-import { carById } from '../../core/data';
+import { carById, CarCosmetics } from '../../core/data';
 import { CarRig } from '../../car3d/car-rig';
 import { disposeObject } from '../../car3d/dispose';
 import { createVehicleState } from '../../car3d/game/vehicle.types';
@@ -44,11 +44,12 @@ export class RaceView {
     private readonly race: Race,
     shadows: boolean,
     private readonly shakeEnabled: boolean,
+    playerCosmetics?: CarCosmetics,
   ) {
     this.world = new World(scene, race.track, shadows);
     this.vfx = new Vfx(scene, camera);
     this.cars = race.racers.map((racer) => {
-      const rig = buildCar(carById(racer.carId).body, racer.paint, 0.5);
+      const rig = buildCar(carById(racer.carId).body, racer.paint, 0.5, racer.isPlayer ? playerCosmetics : undefined);
       scene.add(rig.root);
       return {
         racer,

@@ -27,6 +27,9 @@ const SEGMENTS = Array.from({ length: 20 }, (_, i) => i);
       <button class="icon-btn" type="button" data-testid="pause" aria-label="Pause" (click)="pause.emit()">❚❚</button>
       <div class="panel board">
         <div class="clock" data-testid="clock">{{ time() }}</div>
+        @if (h.penaltyTime > 0) {
+          <div class="score" style="color: #ff3d71">+{{ h.penaltyTime.toFixed(1) }}s PENALTY</div>
+        }
         @for (row of h.board; track row.name) {
           <div class="row" [class.you]="row.you">
             <span>{{ row.name }}</span>

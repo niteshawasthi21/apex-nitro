@@ -27,8 +27,12 @@ test('navigates the home screen, buys and selects a car, checks maps/levels, and
   await expect(page.getByTestId('menu')).toBeVisible();
   await expect(page.getByText('Marlin RT')).toBeVisible();
 
-  // Garage: customize paint & upgrade
+  // Garage: verify insufficient credits disables expensive equipment, switch to Visuals & buy matte-black rims + paint
   await page.getByTestId('open-garage').click();
+  await expect(page.getByTestId('buy-equip-engine-street')).toBeDisabled();
+  await page.getByTestId('tab-visuals').click();
+  await page.getByTestId('cosmetic-rims-matte-black').click();
+  await expect(page.getByTestId('credits')).toContainText('100');
   await page.getByTestId('paint').nth(1).click();
   await page.screenshot({ path: info.outputPath('garage.png') });
   await page.getByTestId('back').click();
@@ -78,6 +82,12 @@ test('migrates legacy saves and unlocks next map when Level 5 is completed', asy
     );
   });
   const errors = await open(page);
+  await page.getByTestId('open-garage').click();
+  await page.getByTestId('buy-equip-engine-street').click();
+  await page.getByTestId('equip-engine-street').click();
+  await expect(page.getByTestId('unequip-engine-street')).toBeVisible();
+  await page.getByTestId('back').click();
+
   await page.getByTestId('open-maps').click();
   await expect(page.getByTestId('map-city')).toBeEnabled();
   await expect(page.getByTestId('map-desert')).toBeEnabled();

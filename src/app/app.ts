@@ -9,18 +9,35 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { carById, eventById, EVENTS, formatTime, ordinal, RaceEvent, StatKey, trackById, TRACKS } from './core/data';
+import {
+  carById,
+  CarCosmetics,
+  EquipmentCategory,
+  eventById,
+  EVENTS,
+  formatTime,
+  ordinal,
+  RaceEvent,
+  trackById,
+  TRACKS,
+} from './core/data';
 import {
   applyRaceCompletion,
   buyCar,
-  buyUpgrade,
+  buyCosmetic,
+  buyEquipment,
+  cosmeticsFor,
+  equipEquipment,
+  isCosmeticOwned,
   isLevelUnlocked,
   loadSave,
   nextPlayableLevelId,
   paintFor,
   SaveData,
   selectUnlockedCar,
+  setCosmetic,
   Settings,
+  unequipEquipment,
   writeSave,
 } from './core/save';
 import type { GameEngine, HudSnapshot, PopupKind, RaceResult } from './game/engine';
@@ -146,7 +163,7 @@ export class App {
   private showCar(mode: 'menu' | 'garage', carId?: string): void {
     const save = this.save();
     const id = carId ?? save.carId;
-    this.engine?.showroom(mode, id, paintFor(save, id));
+    this.engine?.showroom(mode, id, paintFor(save, id), cosmeticsFor(save, id));
   }
 
   protected go(screen: 'menu' | 'car-select' | 'garage' | 'maps' | 'levels' | 'progress' | 'settings'): void {
@@ -263,10 +280,36 @@ export class App {
     this.showCar('garage');
   }
 
-  protected upgrade(stat: StatKey): void {
-    const next = buyUpgrade(this.save(), this.save().carId, stat);
+  protected buyEquipAction(itemId: string): void {
+    const next = buyEquipment(this.save(), this.save().carId, itemId);
     if (next) {
       this.persist(next);
+      this.engine?.audio.pickup();
+    }
+  }
+
+  protected equipAction(itemId: string): void {
+    const next = equipEquipment(this.save(), this.save().carId, itemId);
+    if (next) {
+      this.persist(next);
+      this.engine?.audio.pickup();
+    }
+  }
+
+  protected unequipAction(category: EquipmentCategory): void {
+    const next = unequipEquipment(this.save(), this.save().carId, category);
+    if (next) this.persist(next);
+  }
+
+  protected cosmeticAction(e: { kind: keyof CarCosmetics; value: string; price: number }): void {
+    const save = this.save();
+    const carId = save.carId;
+    const next = isCosmeticOwned(save, carId, e.kind, e.value)
+      ? setCosmetic(save, carId, e.kind, e.value)
+      : buyCosmetic(save, carId, e.kind, e.value, e.price);
+    if (next) {
+      this.persist(next);
+      this.showCar('garage');
       this.engine?.audio.pickup();
     }
   }

@@ -254,3 +254,41 @@ dd { margin: 0; font-weight: 700; }
 @media (max-width: 640px) {
   .level-card { grid-template-columns: 1fr; gap: 6px; }
 }
+
+/* ---------------------------------------------------------------- garage equipment & visuals */
+.garage-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 12px 0; }
+.tab-btn { background: rgba(255, 255, 255, 0.06); border: 1px solid var(--line); border-radius: 4px; padding: 7px 8px; font: 700 12px var(--display); color: var(--muted); }
+.tab-btn.active { background: rgba(0, 229, 255, 0.18); border-color: var(--cyan); color: var(--text); }
+
+.stats-compact .stat { margin-top: 7px; font-size: 14px; }
+.compare-bar { position: relative; }
+.compare-bar u { position: absolute; top: 0; bottom: 0; background: #34d399; display: block; }
+.delta-up { color: #34d399; font-style: normal; margin-left: 4px; font-size: 12px; }
+.delta-down { color: var(--red); font-style: normal; margin-left: 4px; font-size: 12px; }
+
+.cat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin: 12px 0; }
+.cat-pill { background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 4px; padding: 5px 4px; font-size: 11px; font-weight: 700; color: var(--muted); text-align: center; }
+.cat-pill.has-equip { border-color: rgba(0, 229, 255, 0.4); color: var(--text); }
+.cat-pill.active { background: rgba(0, 229, 255, 0.22); border-color: var(--cyan); color: #fff; }
+
+.equip-list { display: flex; flex-direction: column; gap: 8px; }
+.equip-card { background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 5px; padding: 8px 10px; }
+.equip-card.equipped { border-color: var(--cyan); background: rgba(0, 229, 255, 0.09); }
+.equip-head { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.tier-badge { font: 700 10px var(--display); text-transform: uppercase; padding: 2px 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.14); }
+.tier-badge[data-tier='sport'] { background: rgba(168, 85, 247, 0.35); color: #e9d5ff; }
+.tier-badge[data-tier='pro'] { background: rgba(245, 158, 11, 0.35); color: #fde68a; }
+.equip-desc { margin: 3px 0 6px; font-size: 12px; color: var(--muted); }
+.equip-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.equip-bonus { font-size: 12px; color: var(--cyan); }
+.equip-lock { font-size: 11px; color: #fbbf24; font-family: var(--display); }
+
+.visuals-section { display: flex; flex-direction: column; gap: 12px; }
+.vis-group { display: flex; flex-direction: column; gap: 6px; }
+.vis-label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.cosmetic-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.cos-btn { display: inline-flex; align-items: center; gap: 5px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 4px; padding: 5px 8px; font-size: 12px; }
+.cos-btn.active { border-color: var(--cyan); background: rgba(0, 229, 255, 0.2); }
+.cos-btn:disabled { opacity: 0.45; cursor: default; }
+.cos-btn small { color: #fbbf24; font-size: 11px; }
+.cos-btn .swatch { width: 12px; height: 12px; border-radius: 50%; display: inline-block; border: 1px solid rgba(255, 255, 255, 0.35); }

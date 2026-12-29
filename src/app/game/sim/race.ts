@@ -399,7 +399,8 @@ export class Race {
     r.psi = -side * Math.min(0.06, Math.abs(r.psi) * 0.4);
     if (impact > 7 && r.wallCooldown === 0) {
       r.wallCooldown = 0.6;
-      if (r.nitroMode !== 'shockwave') r.speed *= Math.max(0.7, 1 - impact * 0.008);
+      const shield = 1 - r.perf.impactShield;
+      if (r.nitroMode !== 'shockwave') r.speed *= Math.max(0.7, 1 - impact * 0.008 * shield);
       this.emit('wall', r, side);
     } else {
       r.speed *= 1 - 0.15 * DT;
@@ -427,7 +428,7 @@ export class Race {
         r.airborne = true;
         r.airTime = 0;
         r.vy = offEnd ? Math.min(20, Math.max(5.5, r.speed * (ramp.height / ramp.len) * 1.15)) : 0;
-        const gap = track.gaps.find((g) => Math.abs(g.rampS - ramp.s) < 5) ?? track.gapAt(s);
+        const gap = offEnd ? (track.gaps.find((g) => Math.abs(g.rampS - ramp.s) < 5) ?? track.gapAt(s)) : track.gapAt(s);
         if (gap) {
           const absY = gap.fromElevation + r.y;
           r.activeJump = { gap, absY, prevAbsY: absY, handled: false };
@@ -483,7 +484,8 @@ export class Race {
         r.y = 0;
       } else {
         const undershot = j.absY < j.gap.toElevation - 4.0;
-        const missedLanding = destElev !== null && s >= j.gap.landS && j.absY < destElev - 0.35;
+        const passedLanding = s >= j.gap.landS || (j.gap.landS > track.length * 0.8 && s < track.length * 0.2);
+        const missedLanding = destElev !== null && passedLanding && j.absY < destElev - 0.35;
         const offCorridor = destElev === null && Math.abs(r.d) > HALF_WIDTH + 1.5;
         if (undershot || missedLanding || offCorridor) {
           this.failJump(r, prevDist);
@@ -502,7 +504,7 @@ export class Race {
     const progress = r.spin / (Math.PI * 2);
     const botched = progress > 0.06 && progress < 0.82;
     if (botched) {
-      r.speed *= 0.6;
+      r.speed *= 0.6 + r.perf.landingStability * 0.6;
       this.emit('land', r, 0, 'ROUGH LANDING');
     } else {
       const stunts: string[] = [];
@@ -630,7 +632,7 @@ export class Race {
         const front = gap > 0 ? b : a;
         if (Math.abs(dd) < 1.6 && rear.speed > front.speed) {
           const exchange = (rear.speed - front.speed) * 0.5;
-          rear.speed -= exchange;
+          rear.speed -= exchange * (1 - rear.perf.impactShield * 0.6);
           front.speed += exchange * 0.6;
         }
         if (a.wallCooldown === 0 && b.wallCooldown === 0) {

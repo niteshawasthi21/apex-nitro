@@ -22,14 +22,16 @@ import { createEnvironment, createLights, createStage } from '../car3d/studio';
 import { GameAudio } from '../core/audio';
 import {
   carById,
+  CarCosmetics,
   CARS,
+  defaultCosmetics,
   effectiveStats,
   performanceFor,
   RaceEvent,
   trackForEvent,
 } from '../core/data';
 import { InputState } from '../core/input';
-import { paintFor, SaveData, Settings, upgradesFor } from '../core/save';
+import { cosmeticsFor, equippedFor, paintFor, SaveData, Settings } from '../core/save';
 import { buildCar } from './render/cars';
 import { RaceView } from './render/race-view';
 import { Controls, DT, emptyControls, LANES, NitroMode, Race, SimEvent } from './sim/race';
@@ -47,6 +49,7 @@ export interface HudSnapshot {
   drifting: boolean;
   airborne: boolean;
   time: number;
+  penaltyTime: number;
   countdown: number; // 3,2,1 then 0
   score: number;
   shortcut: -1 | 0 | 1;
@@ -199,24 +202,26 @@ export class GameEngine {
   }
 
   /** Shows one car on the stage; the garage also lets the player orbit it. */
-  showroom(mode: 'menu' | 'garage', carId?: string, paint?: string): void {
+  showroom(mode: 'menu' | 'garage', carId?: string, paint?: string, cosmetics?: CarCosmetics): void {
     this.leaveRace();
     const id = carId ?? this.showKey.split('|')[0] ?? CARS[0].id;
     const spec = carById(id);
     const color = paint ?? this.showKey.split('|')[1] ?? spec.paints[0];
-    const [oldId] = this.showKey.split('|');
-    if (this.showCar && oldId === spec.id) {
+    const cos = cosmetics ?? defaultCosmetics();
+    const cosKey = JSON.stringify(cos);
+    const [oldId, , oldCos] = this.showKey.split('|');
+    if (this.showCar && oldId === spec.id && oldCos === cosKey) {
       this.showCar.setPaint(color);
     } else {
       if (this.showCar) {
         this.studio.remove(this.showCar.root);
         disposeObject(this.showCar.root);
       }
-      this.showCar = buildCar(spec.body, color, 1);
+      this.showCar = buildCar(spec.body, color, 1, cos);
       this.showCar.setHeadlights(true);
       this.studio.add(this.showCar.root);
     }
-    this.showKey = `${spec.id}|${color}`;
+    this.showKey = `${spec.id}|${color}|${cosKey}`;
     this.showMode = mode;
     this.frameShowroom();
     this.orbit.enabled = mode === 'garage';
@@ -239,7 +244,8 @@ export class GameEngine {
     this.event = event;
     this.audio.unlock();
     const car = carById(save.carId);
-    const perf = performanceFor(effectiveStats(car, upgradesFor(save, car.id)));
+    const equipped = equippedFor(save, car.id);
+    const perf = performanceFor(effectiveStats(car, equipped), equipped);
     const rivals = Array.from({ length: event.rivals }, (_, i) => {
       // mostly the light bodies: a grid of detailed models would be too heavy
       const rival = CARS[(i + 1) % 3];
@@ -252,7 +258,14 @@ export class GameEngine {
       player: { carId: car.id, paint: paintFor(save, car.id), perf },
       rivals,
     });
-    this.view = new RaceView(this.raceScene, this.camera, this.race, this.settings.quality === 'high', this.settings.cameraShake);
+    this.view = new RaceView(
+      this.raceScene,
+      this.camera,
+      this.race,
+      this.settings.quality === 'high',
+      this.settings.cameraShake,
+      cosmeticsFor(save, car.id),
+    );
     this.orbit.enabled = false;
     this.camera.clearViewOffset();
     this.accumulator = 0;
@@ -433,6 +446,7 @@ export class GameEngine {
       drifting: p.drifting,
       airborne: p.airborne,
       time: p.finished ? p.finishTime : race.time + p.penaltyTime,
+      penaltyTime: p.penaltyTime,
       countdown: race.countdown > 1 ? Math.ceil(race.countdown - 1) : 0,
       score: Math.round(p.score),
       shortcut: race.track.terraces.length === 0 && s > sc.from - 170 && s < sc.from + 20 ? sc.side : 0,

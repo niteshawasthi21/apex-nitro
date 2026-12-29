@@ -1,8 +1,14 @@
 import {
+  CarCosmetics,
   CARS,
   carById,
+  defaultCosmetics,
+  EquipmentCategory,
+  equipmentById,
+  EquippedMap,
   eventById,
   EVENTS,
+  isEquipmentCompatible,
   LEVELS_PER_MAP,
   levelsForMap,
   mapIndex,
@@ -33,6 +39,10 @@ export interface SaveData {
   currentLevelId: string;
   paints: Record<string, string>;
   upgrades: Record<string, Upgrades>;
+  ownedEquipment: Record<string, string[]>;
+  equippedEquipment: Record<string, EquippedMap>;
+  cosmetics: Record<string, CarCosmetics>;
+  ownedCosmetics: Record<string, string[]>;
   bestTimes: Record<string, number>; // level id -> seconds
   medals: Record<string, number>; // level id -> best position
   wins: number;
@@ -61,6 +71,10 @@ export function defaultSave(): SaveData {
     currentLevelId: EVENTS[0].id,
     paints: {},
     upgrades: {},
+    ownedEquipment: {},
+    equippedEquipment: {},
+    cosmetics: {},
+    ownedCosmetics: {},
     bestTimes: {},
     medals: {},
     wins: 0,
@@ -135,6 +149,45 @@ function migrateSave(raw: Partial<SaveData>): SaveData {
   const knockdowns =
     typeof raw.knockdowns === 'number' && Number.isFinite(raw.knockdowns) && raw.knockdowns >= 0 ? raw.knockdowns : 0;
 
+  const ownedEquipment: Record<string, string[]> =
+    raw.ownedEquipment && typeof raw.ownedEquipment === 'object' ? { ...raw.ownedEquipment } : {};
+  const equippedEquipment: Record<string, EquippedMap> =
+    raw.equippedEquipment && typeof raw.equippedEquipment === 'object' ? { ...raw.equippedEquipment } : {};
+  const cosmetics: Record<string, CarCosmetics> =
+    raw.cosmetics && typeof raw.cosmetics === 'object' ? { ...raw.cosmetics } : {};
+  const ownedCosmetics: Record<string, string[]> =
+    raw.ownedCosmetics && typeof raw.ownedCosmetics === 'object' ? { ...raw.ownedCosmetics } : {};
+
+  // Migrate legacy stat-level upgrades into equivalent Street/Sport/Pro equipment once
+  const legacyStatToCategory: Record<StatKey, EquipmentCategory> = {
+    speed: 'engine',
+    accel: 'turbo',
+    handling: 'tires',
+    braking: 'brakes',
+    nitro: 'nitro',
+  };
+  if (raw.upgrades && typeof raw.upgrades === 'object' && !raw.ownedEquipment) {
+    for (const [id, up] of Object.entries(raw.upgrades)) {
+      if (!up || typeof up !== 'object') continue;
+      const owned = new Set<string>(ownedEquipment[id] ?? []);
+      const equipped: EquippedMap = { ...equippedEquipment[id] };
+      for (const [stat, level] of Object.entries(up) as [StatKey, number][]) {
+        if (!level || level <= 0) continue;
+        const cat = legacyStatToCategory[stat];
+        const tier = level >= 5 ? 'pro' : level >= 3 ? 'sport' : 'street';
+        const itemId = `${cat}-${tier}`;
+        if (equipmentById(itemId)) {
+          owned.add(itemId);
+          equipped[cat] = itemId;
+        }
+      }
+      if (owned.size > 0) {
+        ownedEquipment[id] = [...owned];
+        equippedEquipment[id] = equipped;
+      }
+    }
+  }
+
   const candidateCurrent = raw.currentLevelId ? (LEGACY_EVENT_MAP[raw.currentLevelId] ?? raw.currentLevelId) : '';
   const merged: SaveData = {
     credits,
@@ -145,6 +198,10 @@ function migrateSave(raw: Partial<SaveData>): SaveData {
     currentLevelId: EVENTS[0].id,
     paints: raw.paints && typeof raw.paints === 'object' ? { ...raw.paints } : {},
     upgrades: raw.upgrades && typeof raw.upgrades === 'object' ? { ...raw.upgrades } : {},
+    ownedEquipment,
+    equippedEquipment,
+    cosmetics,
+    ownedCosmetics,
     bestTimes,
     medals,
     wins,
@@ -184,6 +241,93 @@ export function writeSave(data: SaveData): boolean {
 }
 
 export const upgradesFor = (save: SaveData, carId: string): Upgrades => ({ ...noUpgrades(), ...save.upgrades[carId] });
+
+export const ownedEquipmentFor = (save: SaveData, carId: string): string[] => save.ownedEquipment[carId] ?? [];
+
+export const equippedFor = (save: SaveData, carId: string): EquippedMap => ({ ...save.equippedEquipment[carId] });
+
+export const cosmeticsFor = (save: SaveData, carId: string): CarCosmetics => ({
+  ...defaultCosmetics(),
+  ...save.cosmetics[carId],
+});
+
+export function isCosmeticOwned(save: SaveData, carId: string, kind: keyof CarCosmetics, value: string): boolean {
+  if (value === 'stock' || value === 'none') return true;
+  return (save.ownedCosmetics[carId] ?? []).includes(`${kind}:${value}`);
+}
+
+export function buyEquipment(save: SaveData, carId: string, itemId: string): SaveData | null {
+  if (!isCarUnlocked(save, carId)) return null;
+  const item = equipmentById(itemId);
+  const car = carById(carId);
+  if (!item || !isEquipmentCompatible(car, item)) return null;
+  const owned = ownedEquipmentFor(save, carId);
+  if (owned.includes(itemId) || save.credits < item.price) return null;
+  return {
+    ...save,
+    credits: save.credits - item.price,
+    ownedEquipment: { ...save.ownedEquipment, [carId]: [...owned, itemId] },
+  };
+}
+
+export function equipEquipment(save: SaveData, carId: string, itemId: string): SaveData | null {
+  if (!isCarUnlocked(save, carId)) return null;
+  const item = equipmentById(itemId);
+  const car = carById(carId);
+  if (!item || !isEquipmentCompatible(car, item)) return null;
+  if (!ownedEquipmentFor(save, carId).includes(itemId)) return null;
+  return {
+    ...save,
+    equippedEquipment: {
+      ...save.equippedEquipment,
+      [carId]: { ...equippedFor(save, carId), [item.category]: itemId },
+    },
+  };
+}
+
+export function unequipEquipment(save: SaveData, carId: string, category: EquipmentCategory): SaveData | null {
+  if (!isCarUnlocked(save, carId)) return null;
+  const current = equippedFor(save, carId);
+  if (!current[category]) return null;
+  const next = { ...current };
+  delete next[category];
+  return {
+    ...save,
+    equippedEquipment: { ...save.equippedEquipment, [carId]: next },
+  };
+}
+
+export function buyCosmetic(
+  save: SaveData,
+  carId: string,
+  kind: keyof CarCosmetics,
+  value: string,
+  price: number,
+): SaveData | null {
+  if (!isCarUnlocked(save, carId)) return null;
+  if (isCosmeticOwned(save, carId, kind, value) || save.credits < price) return null;
+  const owned = save.ownedCosmetics[carId] ?? [];
+  return {
+    ...save,
+    credits: save.credits - price,
+    ownedCosmetics: { ...save.ownedCosmetics, [carId]: [...owned, `${kind}:${value}`] },
+    cosmetics: {
+      ...save.cosmetics,
+      [carId]: { ...cosmeticsFor(save, carId), [kind]: value },
+    },
+  };
+}
+
+export function setCosmetic(save: SaveData, carId: string, kind: keyof CarCosmetics, value: string): SaveData | null {
+  if (!isCarUnlocked(save, carId) || !isCosmeticOwned(save, carId, kind, value)) return null;
+  return {
+    ...save,
+    cosmetics: {
+      ...save.cosmetics,
+      [carId]: { ...cosmeticsFor(save, carId), [kind]: value },
+    },
+  };
+}
 
 export const paintFor = (save: SaveData, carId: string): string => save.paints[carId] ?? carById(carId).paints[0];
 

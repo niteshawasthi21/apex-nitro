@@ -283,7 +283,7 @@ export class World {
     this.sun.shadow.normalBias = 0.05;
     this.group.add(this.sun, this.sun.target);
 
-    this.buildSky(theme.skyTop, theme.horizon);
+    this.buildSky(theme.skyTop, theme.horizon, biome !== 'noida');
     this.buildRoad(theme);
     this.buildMarkers();
     this.padTexture = this.buildRampsAndPads();
@@ -298,7 +298,7 @@ export class World {
     scene.add(this.group);
   }
 
-  private buildSky(top: number, horizon: number): void {
+  private buildSky(top: number, horizon: number, starsEnabled: boolean): void {
     const g = new SphereGeometry(1800, 32, 16);
     const pos = g.getAttribute('position');
     const colors = new Float32Array(pos.count * 3);
@@ -311,6 +311,8 @@ export class World {
     }
     g.setAttribute('color', new BufferAttribute(colors, 3));
     this.group.add(new Mesh(g, new MeshBasicMaterial({ vertexColors: true, side: BackSide, fog: false, depthWrite: false })));
+
+    if (!starsEnabled) return;
 
     const stars: number[] = [];
     for (let i = 0; i < 700; i++) {
@@ -370,6 +372,25 @@ export class World {
       for (const seg of t.terraces) {
         for (const side of [-1, 1] as const) {
           barrier(seg.from, seg.to, () => side * (W + 0.15), side < 0 ? left : right);
+        }
+        // Cap front and back vertical building faces down to ground level
+        for (const edgeS of [seg.from, seg.to]) {
+          if (edgeS <= 0 || edgeS >= L) continue;
+          const pLeft = new Vector3();
+          const pRight = new Vector3();
+          t.pointAt(edgeS, -W - 0.15, 0, pLeft);
+          t.pointAt(edgeS, W + 0.15, 0, pRight);
+          const cap = new BufferGeometry();
+          cap.setAttribute(
+            'position',
+            new Float32BufferAttribute(
+              [pLeft.x, pLeft.y, pLeft.z, pRight.x, pRight.y, pRight.z, pLeft.x, 0, pLeft.z, pRight.x, 0, pRight.z],
+              3,
+            ),
+          );
+          cap.setIndex([0, 2, 1, 1, 2, 3]);
+          cap.computeVertexNormals();
+          this.mesh(cap, skirt);
         }
       }
     } else {
@@ -566,6 +587,7 @@ export class World {
     const glow: number[] = [];
     const p = new Vector3();
     for (let s = 20, i = 0; s < t.length; s += 38, i++) {
+      if (t.gapAt(s) || t.gapAt(s - 2) || t.gapAt(s + 2)) continue;
       const side = i % 2 ? 1 : -1;
       // skip where a lamp would stand inside the cut-through
       const c = t.shortcutCentre(s);

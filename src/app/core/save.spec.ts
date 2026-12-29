@@ -1,14 +1,21 @@
-import { EVENTS, TRACKS } from './data';
+import { carById, effectiveStats, EVENTS, performanceFor, TRACKS } from './data';
 import {
   applyRaceCompletion,
   buyCar,
+  buyCosmetic,
+  buyEquipment,
+  cosmeticsFor,
   defaultSave,
+  equipEquipment,
+  equippedFor,
   isCarUnlocked,
   isLevelCompleted,
   isLevelUnlocked,
   isMapUnlocked,
   loadSave,
+  ownedEquipmentFor,
   selectUnlockedCar,
+  unequipEquipment,
 } from './save';
 
 describe('Save and Progression', () => {
@@ -92,5 +99,51 @@ describe('Save and Progression', () => {
 
     localStorage.setItem('apex-nitro-save-v1', '{not-json');
     expect(loadSave().carId).toBe('kestrel');
+  });
+
+  it('buys, equips, unequips equipment per car and computes performance modifiers', () => {
+    let s = defaultSave();
+    s.credits = 5000;
+    // Duplicate / insufficient / locked car guards
+    expect(buyEquipment(s, 'marlin', 'engine-street')).toBeNull(); // marlin locked
+    expect(equipEquipment(s, 'kestrel', 'engine-street')).toBeNull(); // not owned yet
+
+    s = buyEquipment(s, 'kestrel', 'engine-street')!;
+    expect(s.credits).toBe(4200);
+    expect(buyEquipment(s, 'kestrel', 'engine-street')).toBeNull(); // duplicate
+    expect(ownedEquipmentFor(s, 'kestrel')).toContain('engine-street');
+
+    s = equipEquipment(s, 'kestrel', 'engine-street')!;
+    s = buyEquipment(s, 'kestrel', 'suspension-pro')!;
+    s = equipEquipment(s, 'kestrel', 'suspension-pro')!;
+    const eq = equippedFor(s, 'kestrel');
+    const stats = effectiveStats(carById('kestrel'), eq);
+    expect(stats.speed).toBe(50); // 46 + 4
+    const perf = performanceFor(stats, eq);
+    expect(perf.landingStability).toBe(0.35);
+
+    // Unequipping restores stock stat
+    s = unequipEquipment(s, 'kestrel', 'engine')!;
+    expect(effectiveStats(carById('kestrel'), equippedFor(s, 'kestrel')).speed).toBe(46);
+    // Per-car independence
+    expect(ownedEquipmentFor(s, 'marlin')).toEqual([]);
+  });
+
+  it('migrates legacy upgrades into equipment and persists cosmetics', () => {
+    localStorage.setItem(
+      'apex-nitro-save-v1',
+      JSON.stringify({
+        credits: 2000,
+        carId: 'kestrel',
+        upgrades: { kestrel: { speed: 5, accel: 1, handling: 0, braking: 0, nitro: 0 } },
+      }),
+    );
+    const migrated = loadSave();
+    expect(equippedFor(migrated, 'kestrel').engine).toBe('engine-pro');
+    expect(equippedFor(migrated, 'kestrel').turbo).toBe('turbo-street');
+
+    const withGlow = buyCosmetic(migrated, 'kestrel', 'underglow', 'cyan', 600)!;
+    expect(withGlow.credits).toBe(1400);
+    expect(cosmeticsFor(withGlow, 'kestrel').underglow).toBe('cyan');
   });
 });

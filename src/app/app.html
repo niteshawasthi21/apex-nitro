@@ -58,7 +58,10 @@
       (buy)="buyCarAction($event)"
       (select)="selectCar($event)"
       (paint)="setPaint($event)"
-      (upgrade)="upgrade($event)" />
+      (buyEquipment)="buyEquipAction($event)"
+      (equipEquipment)="equipAction($event)"
+      (unequipEquipment)="unequipAction($event)"
+      (cosmeticSelect)="cosmeticAction($event)" />
   }
   @case ('maps') {
     <app-map-select
