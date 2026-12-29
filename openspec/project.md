@@ -120,6 +120,7 @@ src/app/
 ---
 
 ## 5. Conventions & Constraints for Future Changes
+- **OpenSpec-First Development Workflow:** Before implementing any new feature, enhancement, or non-trivial change, first propose the OpenSpec files (`openspec/changes/<change-id>/proposal.md`, `tasks.md`, and delta `specs/<capability>/spec.md`) and align on the specification before modifying application code.
 - **Keep `game/sim/` pure and deterministic:** Always accept an injectable `random?: () => number` in `RaceConfig` and never import Three.js or DOM APIs into `game/sim/`.
 - **Preserve `InputState` edge-latching:** Use `input.consume(action)` for edge-triggered actions (`nitroPress`, `brakePress`) so taps between 60 Hz sim steps are never dropped.
 - **Respect GPU resource lifecycle:** Call `disposeObject()` when removing procedural Three.js meshes/rigs (e.g., when switching cars in showroom or leaving a race).

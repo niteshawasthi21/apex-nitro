@@ -14,7 +14,7 @@ async function expectOnScreen(page: Page, ids: string[]): Promise<void> {
 
 test('fits a phone and drives with touch controls', async ({ page }, info) => {
   const errors = await open(page);
-  await expectOnScreen(page, ['play', 'open-garage', 'open-tracks', 'open-settings']);
+  await expectOnScreen(page, ['play', 'open-car-select', 'open-maps', 'open-garage', 'open-settings']);
   await page.screenshot({ path: info.outputPath('menu.png') });
 
   await page.getByTestId('open-garage').tap();

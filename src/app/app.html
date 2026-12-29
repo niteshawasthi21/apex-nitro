@@ -11,63 +11,82 @@
     </main>
   }
   @case ('menu') {
-    <main class="screen menu" data-testid="menu">
+    <main class="screen menu anim-in" data-testid="menu">
       <div>
         <h1 class="logo">APEX <em>NITRO</em></h1>
         <p class="tagline">Arcade street racing</p>
+        @if (storageWarning()) {
+          <p class="tip warn-tip" role="status">Storage unavailable: progress is session-only.</p>
+        }
         <nav>
-          <button type="button" class="btn primary" data-testid="play" (click)="start(nextEvent())">
-            PLAY <small>{{ nextEvent().name }} · {{ nextEvent().track.name }}</small>
+          <button type="button" class="btn primary" data-testid="play" (click)="start(currentEvent())">
+            PLAY GAME <small>{{ currentEvent().track.name }} · L{{ currentEvent().level }} {{ currentEvent().name }}</small>
           </button>
+          <button type="button" class="btn" data-testid="open-car-select" (click)="go('car-select')">SELECT CAR</button>
+          <button type="button" class="btn" data-testid="open-maps" (click)="go('maps')">SELECT MAP</button>
+          <button type="button" class="btn" data-testid="open-progress" (click)="go('progress')">PLAYER PROGRESS</button>
           <button type="button" class="btn" data-testid="open-garage" (click)="go('garage')">GARAGE</button>
-          <button type="button" class="btn" data-testid="open-tracks" (click)="go('tracks')">CAREER / TRACKS</button>
           <button type="button" class="btn" data-testid="open-settings" (click)="go('settings')">SETTINGS</button>
         </nav>
       </div>
       <dl class="panel profile">
         <div><dt>Credits</dt><dd>¤ {{ save().credits }}</dd></div>
         <div><dt>Car</dt><dd>{{ carName() }}</dd></div>
+        <div><dt>Progress</dt><dd>{{ save().completedLevels.length }}/{{ totalLevels }}</dd></div>
         <div><dt>Wins</dt><dd>{{ save().wins }}</dd></div>
-        <div><dt>Knockdowns</dt><dd>{{ save().knockdowns }}</dd></div>
         <div><dt>Best time</dt><dd>{{ best() }}</dd></div>
       </dl>
     </main>
   }
-  @case ('garage') {
-    <app-garage class="screen garage" data-testid="garage" [save]="save()" (back)="go('menu')"
-      (select)="selectCar($event)" (paint)="setPaint($event)" (upgrade)="upgrade($event)" />
+  @case ('car-select') {
+    <app-car-select
+      class="screen garage anim-in"
+      data-testid="car-select"
+      [save]="save()"
+      (back)="go('menu')"
+      (preview)="previewCar($event)"
+      (buy)="buyCarAction($event)"
+      (select)="selectCar($event)" />
   }
-  @case ('tracks') {
-    <main class="screen sheet" data-testid="tracks">
-      <header class="topbar">
-        <button type="button" class="btn ghost" data-testid="back" (click)="go('menu')">‹ BACK</button>
-        <h2>CAREER</h2>
-        <div class="credits">¤ {{ save().credits }}</div>
-      </header>
-      <div class="events">
-        @for (e of events(); track e.id) {
-          <button type="button" class="event panel" [class]="'event panel ' + e.track.biome" [disabled]="!e.unlocked"
-            [attr.data-testid]="'event-' + e.id" (click)="start(e)">
-            <h3>{{ e.name }}</h3>
-            <b>{{ e.track.name }}</b>
-            <p>{{ e.track.blurb }}</p>
-            <span>{{ e.laps }} {{ e.laps > 1 ? 'laps' : 'lap' }} · {{ e.rivals }} rivals · ¤ {{ e.reward }}</span>
-            <span class="medal">
-              @if (!e.unlocked) {
-                🔒 Podium the previous event
-              } @else if (e.medal) {
-                Best: {{ ordinal(e.medal) }} · {{ formatTime(e.bestTime!) }}
-              } @else {
-                Not raced yet
-              }
-            </span>
-          </button>
-        }
-      </div>
-    </main>
+  @case ('garage') {
+    <app-garage
+      class="screen garage anim-in"
+      data-testid="garage"
+      [save]="save()"
+      (back)="go('menu')"
+      (preview)="previewCar($event)"
+      (buy)="buyCarAction($event)"
+      (select)="selectCar($event)"
+      (paint)="setPaint($event)"
+      (upgrade)="upgrade($event)" />
+  }
+  @case ('maps') {
+    <app-map-select
+      class="screen sheet anim-in"
+      data-testid="map-select"
+      [save]="save()"
+      [newlyUnlockedMap]="newlyUnlockedMap()"
+      (back)="go('menu')"
+      (openMap)="openMap($event)" />
+  }
+  @case ('levels') {
+    <app-level-select
+      class="screen sheet anim-in"
+      data-testid="level-select"
+      [save]="save()"
+      [mapId]="selectedMapId()"
+      (back)="go('maps')"
+      (startLevel)="start($event)" />
+  }
+  @case ('progress') {
+    <app-progress
+      class="screen sheet anim-in"
+      data-testid="progress-screen"
+      [save]="save()"
+      (back)="go('menu')" />
   }
   @case ('settings') {
-    <main class="screen sheet" data-testid="settings">
+    <main class="screen sheet anim-in" data-testid="settings">
       <header class="topbar">
         <button type="button" class="btn ghost" data-testid="back" (click)="go('menu')">‹ BACK</button>
         <h2>SETTINGS</h2>
@@ -94,9 +113,21 @@
   }
   @case ('results') {
     @if (result(); as r) {
-      <main class="screen center dim" data-testid="results">
+      <main class="screen center dim anim-in" data-testid="results">
         <h1 class="rank" [class.podium]="r.position <= 3">{{ ordinal(r.position) }}</h1>
         <p class="tagline">{{ r.event.name }} · {{ formatTime(r.time) }} {{ r.best ? '· NEW BEST' : '' }}</p>
+        @if (r.newlyUnlockedMap; as mapId) {
+          <div class="unlock-banner panel" data-testid="results-map-unlock">
+            <strong>NEW MAP UNLOCKED!</strong>
+            <span>{{ trackById(mapId).name }} is now available.</span>
+          </div>
+        }
+        @if (r.campaignCompleted) {
+          <div class="unlock-banner panel campaign-done" data-testid="campaign-complete">
+            <strong>CAMPAIGN COMPLETE!</strong>
+            <span>You conquered all 5 environments and 25 levels of Apex Nitro!</span>
+          </div>
+        }
         <div class="panel summary">
           <ol>
             @for (row of r.standings; track row.name) {
@@ -111,8 +142,9 @@
           </dl>
         </div>
         <div class="actions">
-          <button type="button" class="btn primary" data-testid="next" (click)="nextRace()">NEXT RACE</button>
+          <button type="button" class="btn primary" data-testid="next" (click)="nextRace()">NEXT LEVEL</button>
           <button type="button" class="btn" data-testid="retry" (click)="restart()">RETRY</button>
+          <button type="button" class="btn" data-testid="to-menu" (click)="go('menu')">BACK TO MENU</button>
           <button type="button" class="btn" data-testid="to-garage" (click)="go('garage')">GARAGE</button>
         </div>
       </main>

@@ -313,7 +313,7 @@ export class Race {
       if (r.drifting) {
         r.speed += (top * 0.88 - r.speed) * DT * 0.6;
       } else if (input.brake) {
-        r.speed = Math.max(0, r.speed - 38 * DT);
+        r.speed = Math.max(0, r.speed - r.perf.brakeDecel * DT);
       } else if (input.throttle && r.speed < top) {
         // strong off the line, tapering towards the limit
         r.speed = Math.min(top, r.speed + accel * (1 - 0.6 * (r.speed / top)) * 1.5 * DT);

@@ -7,6 +7,7 @@ import {
   BufferGeometry,
   CanvasTexture,
   Color,
+  ConeGeometry,
   CylinderGeometry,
   DirectionalLight,
   DoubleSide,
@@ -33,6 +34,7 @@ import {
   SRGBColorSpace,
   Vector3,
 } from 'three';
+import { Biome } from '../../core/data';
 import { canvasTexture } from '../../car3d/model/materials';
 import { disposeObject } from '../../car3d/dispose';
 import { HALF_WIDTH, Track } from '../sim/track';
@@ -44,8 +46,23 @@ const texture = (w: number, h: number, draw: (c: CanvasRenderingContext2D) => vo
   return t;
 };
 
-const THEME = {
-  metro: {
+const THEME: Record<
+  Biome,
+  {
+    skyTop: number;
+    horizon: number;
+    fog: number;
+    ground: number;
+    rail: number;
+    neonLeft: number;
+    neonRight: number;
+    sun: number;
+    sunIntensity: number;
+    hemi: readonly [number, number, number];
+    lamp: number;
+  }
+> = {
+  city: {
     skyTop: 0x04050d,
     horizon: 0x2a1650,
     fog: 0x160f2e,
@@ -55,21 +72,60 @@ const THEME = {
     neonRight: 0xa855f7,
     sun: 0x9bb4ff,
     sunIntensity: 1.3,
-    hemi: [0x6a7bd0, 0x14101f, 1.1] as const,
+    hemi: [0x6a7bd0, 0x14101f, 1.1],
     lamp: 0x8fe9ff,
   },
-  coast: {
+  desert: {
     skyTop: 0x1b2f6b,
     horizon: 0xff9a6b,
     fog: 0xd9867a,
-    ground: 0x6b5743,
+    ground: 0x7c5c3e,
     rail: 0xb9bfca,
     neonLeft: 0xff3d71,
     neonRight: 0xffc14d,
     sun: 0xffc08a,
     sunIntensity: 2.6,
-    hemi: [0xc8d4ff, 0x6b4a3a, 1.2] as const,
+    hemi: [0xc8d4ff, 0x6b4a3a, 1.2],
     lamp: 0xffd9a0,
+  },
+  mountain: {
+    skyTop: 0x13203d,
+    horizon: 0x7da2c8,
+    fog: 0x4b6485,
+    ground: 0x3b444b,
+    rail: 0x6d7785,
+    neonLeft: 0xf59e0b,
+    neonRight: 0x38bdf8,
+    sun: 0xffe4b5,
+    sunIntensity: 2.0,
+    hemi: [0xa6c4e8, 0x2b333a, 1.15],
+    lamp: 0xffd089,
+  },
+  snow: {
+    skyTop: 0x071526,
+    horizon: 0x5ea6d6,
+    fog: 0x7cb8de,
+    ground: 0xddebf7,
+    rail: 0x8aa8c4,
+    neonLeft: 0x7dd3fc,
+    neonRight: 0xa78bfa,
+    sun: 0xe0f2fe,
+    sunIntensity: 2.2,
+    hemi: [0xdbeafe, 0x64748b, 1.3],
+    lamp: 0xbae6fd,
+  },
+  jungle: {
+    skyTop: 0x09241d,
+    horizon: 0x4ca683,
+    fog: 0x1e4d3f,
+    ground: 0x1a3324,
+    rail: 0x425c4c,
+    neonLeft: 0x34d399,
+    neonRight: 0xfacc15,
+    sun: 0xd9f99d,
+    sunIntensity: 1.9,
+    hemi: [0x86efac, 0x14261c, 1.2],
+    lamp: 0xa7f3d0,
   },
 };
 
@@ -145,9 +201,9 @@ export class World {
     private readonly track: Track,
     shadows: boolean,
   ) {
-    const theme = THEME[track.def.biome];
-    const metro = track.def.biome === 'metro';
-    scene.fog = new Fog(theme.fog, 90, metro ? 620 : 800);
+    const biome = track.def.biome;
+    const theme = THEME[biome];
+    scene.fog = new Fog(theme.fog, 90, biome === 'city' ? 620 : 800);
     scene.background = new Color(theme.fog);
 
     this.group.add(new HemisphereLight(...theme.hemi));
@@ -165,8 +221,11 @@ export class World {
     this.padTexture = this.buildRampsAndPads();
     this.buildBottles();
     this.buildLamps(theme.lamp);
-    if (metro) this.buildCity();
-    else this.buildCoast();
+    if (biome === 'city') this.buildCity();
+    else if (biome === 'desert') this.buildDesert();
+    else if (biome === 'mountain') this.buildMountain();
+    else if (biome === 'snow') this.buildSnow();
+    else this.buildJungle();
     scene.add(this.group);
   }
 
@@ -202,7 +261,7 @@ export class World {
     return mesh;
   }
 
-  private buildRoad(theme: (typeof THEME)['metro' | 'coast']): void {
+  private buildRoad(theme: (typeof THEME)[Biome]): void {
     const t = this.track;
     const L = t.length;
     const sc = t.shortcut;
@@ -480,49 +539,86 @@ export class World {
     this.q.identity();
   }
 
-  private buildCoast(): void {
-    // ocean on the outside of the loop
-    const reach = this.track.def.radius * 1.55;
-    const sea = new Mesh(
-      new PlaneGeometry(4000, 1800),
-      new MeshStandardMaterial({ color: 0x0e4a6e, roughness: 0.12, metalness: 0.7 }),
-    );
-    sea.rotation.x = -Math.PI / 2;
-    sea.position.set(0, -0.05, -reach - 900);
-    this.group.add(sea);
-
+  private buildDesert(): void {
     const sun = new Sprite(new SpriteMaterial({ map: glowTexture(), color: 0xffd9a0, fog: false, depthWrite: false, blending: AdditiveBlending }));
     sun.position.set(-200, 170, -1500);
     sun.scale.setScalar(520);
     this.group.add(sun);
 
-    const trunks: Matrix4[] = [];
-    const leaves: Matrix4[] = [];
-    for (const v of this.spots(260, 14, 40, 14)) {
-      const h = 6 + Math.random() * 5;
-      trunks.push(new Matrix4().compose(v, this.q.identity(), new Vector3(1, h, 1)));
-      for (let i = 0; i < 5; i++) {
-        this.q.setFromAxisAngle(this.up, (i / 5) * Math.PI * 2);
-        leaves.push(new Matrix4().compose(new Vector3(v.x, h, v.z), this.q, this.one));
-      }
-    }
-    this.instanced(new CylinderGeometry(0.16, 0.3, 1, 6).translate(0, 0.5, 0), new MeshStandardMaterial({ color: 0x6b4a32, roughness: 1 }), trunks);
-    const frond = new PlaneGeometry(1, 3.6, 1, 3);
-    const pos = frond.getAttribute('position');
-    for (let i = 0; i < pos.count; i++) {
-      const u = (pos.getY(i) + 1.8) / 3.6;
-      pos.setXYZ(i, pos.getX(i) * (1 - u * 0.8), -u * u * 1.6 + u * 0.8, u * 3.4);
-    }
-    frond.computeVertexNormals();
-    this.instanced(frond, new MeshStandardMaterial({ color: 0x2f7d4a, side: DoubleSide, roughness: 0.8 }), leaves);
-
     const rocks: Matrix4[] = [];
-    for (const v of this.spots(170, 45, 180, 45)) {
+    for (const v of this.spots(210, 26, 170, 32)) {
       this.q.setFromAxisAngle(this.up, Math.random() * 6);
-      const r = 8 + Math.random() * 20;
-      rocks.push(new Matrix4().compose(v, this.q, new Vector3(r, r * (0.4 + Math.random() * 0.8), r)));
+      const r = 8 + Math.random() * 22;
+      rocks.push(new Matrix4().compose(v, this.q, new Vector3(r, r * (0.5 + Math.random() * 1.1), r)));
     }
-    this.instanced(new IcosahedronGeometry(1, 0), new MeshStandardMaterial({ color: 0x8a6247, roughness: 1, flatShading: true }), rocks);
+    this.instanced(new IcosahedronGeometry(1, 0), new MeshStandardMaterial({ color: 0xa46343, roughness: 1, flatShading: true }), rocks);
+
+    const cacti: Matrix4[] = [];
+    for (const v of this.spots(140, 15, 45, 14)) {
+      const h = 4 + Math.random() * 4;
+      cacti.push(new Matrix4().compose(v, this.q.identity(), new Vector3(1, h, 1)));
+    }
+    this.instanced(new CylinderGeometry(0.28, 0.36, 1, 6).translate(0, 0.5, 0), new MeshStandardMaterial({ color: 0x3b7a48, roughness: 0.9 }), cacti);
+    this.q.identity();
+  }
+
+  private buildMountain(): void {
+    const peaks: Matrix4[] = [];
+    for (const v of this.spots(140, 42, 200, 44)) {
+      this.q.setFromAxisAngle(this.up, Math.random() * 6);
+      const r = 18 + Math.random() * 28;
+      peaks.push(new Matrix4().compose(v, this.q, new Vector3(r, r * (1.2 + Math.random() * 1.4), r)));
+    }
+    this.instanced(new ConeGeometry(1, 1, 5).translate(0, 0.5, 0), new MeshStandardMaterial({ color: 0x515b66, roughness: 0.95, flatShading: true }), peaks);
+
+    const trunks: Matrix4[] = [];
+    const pines: Matrix4[] = [];
+    for (const v of this.spots(190, 15, 55, 14)) {
+      const h = 6 + Math.random() * 5;
+      trunks.push(new Matrix4().compose(v, this.q.identity(), new Vector3(1, h * 0.4, 1)));
+      pines.push(new Matrix4().compose(new Vector3(v.x, h * 0.25, v.z), this.q.identity(), new Vector3(2.4, h, 2.4)));
+    }
+    this.instanced(new CylinderGeometry(0.2, 0.3, 1, 6).translate(0, 0.5, 0), new MeshStandardMaterial({ color: 0x523928, roughness: 1 }), trunks);
+    this.instanced(new ConeGeometry(1, 1, 6).translate(0, 0.5, 0), new MeshStandardMaterial({ color: 0x1e4d35, roughness: 0.9, flatShading: true }), pines);
+    this.q.identity();
+  }
+
+  private buildSnow(): void {
+    const glaciers: Matrix4[] = [];
+    for (const v of this.spots(140, 40, 190, 42)) {
+      this.q.setFromAxisAngle(this.up, Math.random() * 6);
+      const r = 16 + Math.random() * 26;
+      glaciers.push(new Matrix4().compose(v, this.q, new Vector3(r, r * (1.1 + Math.random() * 1.2), r)));
+    }
+    this.instanced(new ConeGeometry(1, 1, 5).translate(0, 0.5, 0), new MeshStandardMaterial({ color: 0xcbe4f9, roughness: 0.55, flatShading: true }), glaciers);
+
+    const pines: Matrix4[] = [];
+    for (const v of this.spots(180, 15, 50, 14)) {
+      const h = 6 + Math.random() * 5;
+      pines.push(new Matrix4().compose(v, this.q.identity(), new Vector3(2.3, h, 2.3)));
+    }
+    this.instanced(new ConeGeometry(1, 1, 6).translate(0, 0.5, 0), new MeshStandardMaterial({ color: 0x8db6d4, roughness: 0.85, flatShading: true }), pines);
+    this.q.identity();
+  }
+
+  private buildJungle(): void {
+    const trunks: Matrix4[] = [];
+    const canopies: Matrix4[] = [];
+    for (const v of this.spots(240, 14, 52, 14)) {
+      const h = 7 + Math.random() * 7;
+      trunks.push(new Matrix4().compose(v, this.q.identity(), new Vector3(1, h, 1)));
+      canopies.push(new Matrix4().compose(new Vector3(v.x, h, v.z), this.q.identity(), new Vector3(3.4, 2.4, 3.4)));
+    }
+    this.instanced(new CylinderGeometry(0.22, 0.4, 1, 6).translate(0, 0.5, 0), new MeshStandardMaterial({ color: 0x4b3621, roughness: 1 }), trunks);
+    this.instanced(new IcosahedronGeometry(1, 0), new MeshStandardMaterial({ color: 0x1e6b3d, roughness: 0.85, flatShading: true }), canopies);
+
+    const ruins: Matrix4[] = [];
+    for (const v of this.spots(90, 35, 140, 30)) {
+      this.q.setFromAxisAngle(this.up, Math.random() * 3);
+      const s = 6 + Math.random() * 12;
+      ruins.push(new Matrix4().compose(v, this.q, new Vector3(s, s * (0.8 + Math.random()), s)));
+    }
+    this.instanced(new BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new MeshStandardMaterial({ color: 0x526356, roughness: 0.95 }), ruins);
     this.q.identity();
   }
 

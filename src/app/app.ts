@@ -9,15 +9,42 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { carById, EVENTS, formatTime, ordinal, RaceEvent, StatKey, trackById } from './core/data';
-import { buyUpgrade, loadSave, paintFor, SaveData, Settings, writeSave } from './core/save';
+import { carById, eventById, EVENTS, formatTime, ordinal, RaceEvent, StatKey, trackById, TRACKS } from './core/data';
+import {
+  applyRaceCompletion,
+  buyCar,
+  buyUpgrade,
+  isLevelUnlocked,
+  loadSave,
+  nextPlayableLevelId,
+  paintFor,
+  SaveData,
+  selectUnlockedCar,
+  Settings,
+  writeSave,
+} from './core/save';
 import type { GameEngine, HudSnapshot, PopupKind, RaceResult } from './game/engine';
+import { CarSelectComponent } from './ui/car-select.component';
 import { GarageComponent } from './ui/garage.component';
 import { HudComponent, Popup } from './ui/hud.component';
+import { LevelSelectComponent } from './ui/level-select.component';
+import { MapSelectComponent } from './ui/map-select.component';
+import { ProgressComponent } from './ui/progress.component';
 import { SettingsComponent } from './ui/settings.component';
 import { TouchControlsComponent } from './ui/touch-controls.component';
 
-type Screen = 'loading' | 'menu' | 'garage' | 'tracks' | 'settings' | 'race' | 'results' | 'error';
+type Screen =
+  | 'loading'
+  | 'menu'
+  | 'car-select'
+  | 'garage'
+  | 'maps'
+  | 'levels'
+  | 'progress'
+  | 'settings'
+  | 'race'
+  | 'results'
+  | 'error';
 
 declare global {
   interface Window {
@@ -28,7 +55,16 @@ declare global {
 
 @Component({
   selector: 'app-root',
-  imports: [GarageComponent, HudComponent, SettingsComponent, TouchControlsComponent],
+  imports: [
+    CarSelectComponent,
+    GarageComponent,
+    HudComponent,
+    LevelSelectComponent,
+    MapSelectComponent,
+    ProgressComponent,
+    SettingsComponent,
+    TouchControlsComponent,
+  ],
   templateUrl: './app.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -37,9 +73,14 @@ export class App {
   protected readonly screen = signal<Screen>('loading');
   protected readonly paused = signal(false);
   protected readonly save = signal<SaveData>(loadSave());
+  protected readonly selectedMapId = signal<string>(TRACKS[0].id);
+  protected readonly newlyUnlockedMap = signal<string | null>(null);
+  protected readonly storageWarning = signal(false);
   protected readonly hud = signal<HudSnapshot | null>(null);
   protected readonly popups = signal<Popup[]>([]);
-  protected readonly result = signal<(RaceResult & { credits: number; best: boolean }) | null>(null);
+  protected readonly result = signal<
+    (RaceResult & { credits: number; best: boolean; newlyUnlockedMap: string | null; campaignCompleted: boolean }) | null
+  >(null);
   protected engine?: GameEngine;
   private popupId = 0;
   private destroyed = false;
@@ -47,22 +88,12 @@ export class App {
   protected readonly touch =
     typeof matchMedia === 'function' && (matchMedia('(pointer: coarse)').matches || window.innerWidth < 900);
 
-  /** A career event opens once the one before it has been finished on the podium. */
-  protected readonly events = computed(() =>
-    EVENTS.map((event, i) => {
-      const save = this.save();
-      return {
-        ...event,
-        track: trackById(event.trackId),
-        unlocked: i === 0 || (save.medals[EVENTS[i - 1].id] ?? 99) <= 3,
-        medal: save.medals[event.id],
-        bestTime: save.bestTimes[event.id],
-      };
-    }),
-  );
-  protected readonly nextEvent = computed(
-    () => this.events().find((e) => e.unlocked && !(e.medal <= 3)) ?? this.events()[0],
-  );
+  protected readonly currentEvent = computed(() => {
+    const s = this.save();
+    const ev = eventById(s.currentLevelId) ?? eventById(nextPlayableLevelId(s)) ?? EVENTS[0];
+    return { ...ev, track: trackById(ev.trackId) };
+  });
+  protected readonly totalLevels = EVENTS.length;
   protected readonly carName = computed(() => carById(this.save().carId).name);
   protected readonly best = computed(() => {
     const times = Object.values(this.save().bestTimes);
@@ -70,6 +101,7 @@ export class App {
   });
   protected readonly ordinal = ordinal;
   protected readonly formatTime = formatTime;
+  protected readonly trackById = trackById;
 
   constructor() {
     const destroy = inject(DestroyRef);
@@ -108,27 +140,37 @@ export class App {
 
   private persist(save: SaveData): void {
     this.save.set(save);
-    writeSave(save);
+    this.storageWarning.set(!writeSave(save));
   }
 
-  private showCar(mode: 'menu' | 'garage'): void {
+  private showCar(mode: 'menu' | 'garage', carId?: string): void {
     const save = this.save();
-    this.engine?.showroom(mode, save.carId, paintFor(save, save.carId));
+    const id = carId ?? save.carId;
+    this.engine?.showroom(mode, id, paintFor(save, id));
   }
 
-  protected go(screen: 'menu' | 'garage' | 'tracks' | 'settings'): void {
+  protected go(screen: 'menu' | 'car-select' | 'garage' | 'maps' | 'levels' | 'progress' | 'settings'): void {
     this.engine?.audio.unlock();
     this.paused.set(false);
     this.hud.set(null);
-    this.showCar(screen === 'garage' ? 'garage' : 'menu');
+    if (screen !== 'maps') this.newlyUnlockedMap.set(null);
+    this.showCar(screen === 'garage' || screen === 'car-select' ? 'garage' : 'menu');
     this.screen.set(screen);
   }
 
+  protected openMap(mapId: string): void {
+    if (!this.save().unlockedMaps.includes(mapId)) return;
+    this.selectedMapId.set(mapId);
+    this.newlyUnlockedMap.set(null);
+    this.screen.set('levels');
+  }
+
   protected start(event: RaceEvent): void {
-    if (!this.engine) return;
+    if (!this.engine || !isLevelUnlocked(this.save(), event.id)) return;
     this.popups.set([]);
     this.paused.set(false);
     this.result.set(null);
+    this.newlyUnlockedMap.set(null);
     this.screen.set('race');
     this.engine.startRace(event, this.save());
     (document.activeElement as HTMLElement | null)?.blur();
@@ -144,10 +186,17 @@ export class App {
 
   protected nextRace(): void {
     const current = this.result()!.event;
-    const list = this.events();
-    const next = list[list.findIndex((e) => e.id === current.id) + 1];
-    if (next?.unlocked) this.start(next);
-    else this.go('tracks');
+    const idx = EVENTS.findIndex((e) => e.id === current.id);
+    const next = EVENTS[idx + 1];
+    if (next && isLevelUnlocked(this.save(), next.id)) {
+      this.start(next);
+    } else if (this.result()?.newlyUnlockedMap) {
+      this.newlyUnlockedMap.set(this.result()!.newlyUnlockedMap);
+      this.go('maps');
+    } else {
+      this.selectedMapId.set(current.mapId);
+      this.go('levels');
+    }
   }
 
   protected togglePause(): void {
@@ -164,28 +213,48 @@ export class App {
   }
 
   private finish(r: RaceResult): void {
-    const save = this.save();
-    const { id, reward } = r.event;
-    const place = [1, 0.65, 0.45][r.position - 1] ?? 0.2;
-    const credits = Math.round(reward * place + r.knockdowns * 150 + r.stunts * 100 + r.score / 40);
-    const best = !save.bestTimes[id] || r.time < save.bestTimes[id];
-    this.persist({
-      ...save,
-      credits: save.credits + credits,
-      wins: save.wins + (r.position === 1 ? 1 : 0),
-      knockdowns: save.knockdowns + r.knockdowns,
-      bestTimes: best ? { ...save.bestTimes, [id]: r.time } : save.bestTimes,
-      medals: { ...save.medals, [id]: Math.min(r.position, save.medals[id] ?? 99) },
+    const outcome = applyRaceCompletion(
+      this.save(),
+      r.event.id,
+      r.position,
+      r.time,
+      r.knockdowns,
+      r.stunts,
+      r.score,
+      r.event.reward,
+    );
+    this.persist(outcome.save);
+    if (outcome.newlyUnlockedMap) this.newlyUnlockedMap.set(outcome.newlyUnlockedMap);
+    this.result.set({
+      ...r,
+      credits: outcome.creditsEarned,
+      best: outcome.isNewBest,
+      newlyUnlockedMap: outcome.newlyUnlockedMap,
+      campaignCompleted: outcome.campaignCompleted,
     });
-    this.result.set({ ...r, credits, best });
     this.screen.set('results');
   }
 
-  // ---------------------------------------------------------- garage + settings
+  // ---------------------------------------------------------- car select, garage + settings
+
+  protected previewCar(carId: string): void {
+    this.showCar('garage', carId);
+  }
+
+  protected buyCarAction(carId: string): void {
+    const next = buyCar(this.save(), carId);
+    if (next) {
+      this.persist(next);
+      this.engine?.audio.pickup();
+    }
+  }
 
   protected selectCar(carId: string): void {
-    this.persist({ ...this.save(), carId });
-    this.showCar('garage');
+    const next = selectUnlockedCar(this.save(), carId);
+    if (next) {
+      this.persist(next);
+      this.showCar('garage', carId);
+    }
   }
 
   protected setPaint(color: string): void {
