@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noEmit": true, "types": ["node"], "moduleResolution": "bundler" },
+  "files": ["playwright.config.ts"],
+  "include": ["e2e/**/*.ts"]
+}

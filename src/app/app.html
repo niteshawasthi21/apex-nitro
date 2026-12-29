@@ -1,0 +1,121 @@
+<div #stage class="stage"></div>
+
+@switch (screen()) {
+  @case ('loading') {
+    <main class="screen center"><h1 class="logo">APEX <em>NITRO</em></h1><p class="tip">Loading…</p></main>
+  }
+  @case ('error') {
+    <main class="screen center">
+      <h1 class="logo">APEX <em>NITRO</em></h1>
+      <p>The 3D engine could not start. Check that WebGL is enabled in your browser, then reload.</p>
+    </main>
+  }
+  @case ('menu') {
+    <main class="screen menu" data-testid="menu">
+      <div>
+        <h1 class="logo">APEX <em>NITRO</em></h1>
+        <p class="tagline">Arcade street racing</p>
+        <nav>
+          <button type="button" class="btn primary" data-testid="play" (click)="start(nextEvent())">
+            PLAY <small>{{ nextEvent().name }} · {{ nextEvent().track.name }}</small>
+          </button>
+          <button type="button" class="btn" data-testid="open-garage" (click)="go('garage')">GARAGE</button>
+          <button type="button" class="btn" data-testid="open-tracks" (click)="go('tracks')">CAREER / TRACKS</button>
+          <button type="button" class="btn" data-testid="open-settings" (click)="go('settings')">SETTINGS</button>
+        </nav>
+      </div>
+      <dl class="panel profile">
+        <div><dt>Credits</dt><dd>¤ {{ save().credits }}</dd></div>
+        <div><dt>Car</dt><dd>{{ carName() }}</dd></div>
+        <div><dt>Wins</dt><dd>{{ save().wins }}</dd></div>
+        <div><dt>Knockdowns</dt><dd>{{ save().knockdowns }}</dd></div>
+        <div><dt>Best time</dt><dd>{{ best() }}</dd></div>
+      </dl>
+    </main>
+  }
+  @case ('garage') {
+    <app-garage class="screen garage" data-testid="garage" [save]="save()" (back)="go('menu')"
+      (select)="selectCar($event)" (paint)="setPaint($event)" (upgrade)="upgrade($event)" />
+  }
+  @case ('tracks') {
+    <main class="screen sheet" data-testid="tracks">
+      <header class="topbar">
+        <button type="button" class="btn ghost" data-testid="back" (click)="go('menu')">‹ BACK</button>
+        <h2>CAREER</h2>
+        <div class="credits">¤ {{ save().credits }}</div>
+      </header>
+      <div class="events">
+        @for (e of events(); track e.id) {
+          <button type="button" class="event panel" [class]="'event panel ' + e.track.biome" [disabled]="!e.unlocked"
+            [attr.data-testid]="'event-' + e.id" (click)="start(e)">
+            <h3>{{ e.name }}</h3>
+            <b>{{ e.track.name }}</b>
+            <p>{{ e.track.blurb }}</p>
+            <span>{{ e.laps }} {{ e.laps > 1 ? 'laps' : 'lap' }} · {{ e.rivals }} rivals · ¤ {{ e.reward }}</span>
+            <span class="medal">
+              @if (!e.unlocked) {
+                🔒 Podium the previous event
+              } @else if (e.medal) {
+                Best: {{ ordinal(e.medal) }} · {{ formatTime(e.bestTime!) }}
+              } @else {
+                Not raced yet
+              }
+            </span>
+          </button>
+        }
+      </div>
+    </main>
+  }
+  @case ('settings') {
+    <main class="screen sheet" data-testid="settings">
+      <header class="topbar">
+        <button type="button" class="btn ghost" data-testid="back" (click)="go('menu')">‹ BACK</button>
+        <h2>SETTINGS</h2>
+        <span></span>
+      </header>
+      <app-settings class="panel" [settings]="save().settings" (changed)="setSettings($event)" />
+    </main>
+  }
+  @case ('race') {
+    @if (hud(); as h) {
+      <app-hud class="hud" [class.has-touch]="touch" [data]="h" [popups]="popups()" (pause)="togglePause()" />
+    }
+    @if (touch && !paused()) {
+      <app-touch-controls class="touch" [controls]="engine!.input" />
+    }
+    @if (paused()) {
+      <div class="screen center dim" data-testid="pause-menu" role="dialog" aria-label="Paused">
+        <h2>PAUSED</h2>
+        <button type="button" class="btn primary" data-testid="resume" (click)="togglePause()">RESUME</button>
+        <button type="button" class="btn" data-testid="restart" (click)="restart()">RESTART</button>
+        <button type="button" class="btn" data-testid="quit" (click)="go('menu')">QUIT TO MENU</button>
+      </div>
+    }
+  }
+  @case ('results') {
+    @if (result(); as r) {
+      <main class="screen center dim" data-testid="results">
+        <h1 class="rank" [class.podium]="r.position <= 3">{{ ordinal(r.position) }}</h1>
+        <p class="tagline">{{ r.event.name }} · {{ formatTime(r.time) }} {{ r.best ? '· NEW BEST' : '' }}</p>
+        <div class="panel summary">
+          <ol>
+            @for (row of r.standings; track row.name) {
+              <li [class.you]="row.you"><span>{{ row.name }}</span><span>{{ formatTime(row.time) }}</span></li>
+            }
+          </ol>
+          <dl>
+            <div><dt>Knockdowns</dt><dd>{{ r.knockdowns }}</dd></div>
+            <div><dt>Stunts</dt><dd>{{ r.stunts }}</dd></div>
+            <div><dt>Score</dt><dd>{{ r.score }}</dd></div>
+            <div><dt>Credits earned</dt><dd>¤ {{ r.credits }}</dd></div>
+          </dl>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn primary" data-testid="next" (click)="nextRace()">NEXT RACE</button>
+          <button type="button" class="btn" data-testid="retry" (click)="restart()">RETRY</button>
+          <button type="button" class="btn" data-testid="to-garage" (click)="go('garage')">GARAGE</button>
+        </div>
+      </main>
+    }
+  }
+}

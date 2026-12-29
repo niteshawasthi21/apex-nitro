@@ -1,0 +1,59 @@
+<canvas #canvas aria-label="Interactive 3D sports car. Drag to rotate, scroll or pinch to zoom."></canvas>
+
+@if (loading()) {
+  <div class="notice" role="status">Building car…</div>
+}
+@if (error()) {
+  <div class="notice" role="alert">{{ error() }}</div>
+}
+
+@if (showControls()) {
+  <header>
+    <h1>{{ selected().name }}</h1>
+    <p>
+      {{ selected().stats.powerHp }} hp · 0–100 in {{ selected().stats.zeroTo100 }} s ·
+      {{ selected().stats.topSpeedKmh }} km/h
+    </p>
+    @if (cars.length > 1) {
+      <div class="row">
+        @for (car of cars; track car.id) {
+          <button type="button" [class.on]="car.id === selected().id" (click)="selectCar(car)">{{ car.name }}</button>
+        }
+      </div>
+    }
+  </header>
+
+  <div class="speedo">
+    <strong>{{ car3d.speed() }}</strong><span>km/h</span>
+  </div>
+
+  <section #panel class="panel">
+    <div class="row" role="group" aria-label="Paint colour">
+      @for (color of colors; track color.value) {
+        <button type="button" class="swatch" [style.background]="color.value" [class.on]="paint() === color.value"
+          [title]="color.name" [attr.aria-label]="color.name" (click)="setPaint(color.value)"></button>
+      }
+      <input type="color" aria-label="Custom paint colour" [value]="paint()" (input)="setPaint($any($event.target).value)" />
+    </div>
+
+    <div class="row" role="group" aria-label="Camera angle">
+      @for (view of views; track view) {
+        <button type="button" (click)="car3d.setView(view)">{{ view }}</button>
+      }
+    </div>
+
+    <div class="row">
+      <button type="button" [class.on]="headlights()" [attr.aria-pressed]="headlights()" (click)="toggleHeadlights()">
+        Headlights {{ headlights() ? 'ON' : 'OFF' }}
+      </button>
+      <button type="button" [class.on]="autoRotate()" [attr.aria-pressed]="autoRotate()" (click)="toggleRotate()">
+        Auto-rotate
+      </button>
+      <label>Throttle <input type="range" min="0" max="100" [value]="throttle()" (input)="setThrottle($event)" /></label>
+      <label>Steer <input type="range" min="-100" max="100" [value]="steer()" (input)="setSteer($event)" /></label>
+      <button type="button" (pointerdown)="brake(true)" (pointerup)="brake(false)" (pointerleave)="brake(false)"
+        (pointercancel)="brake(false)" (keydown.space)="brake(true)" (keyup.space)="brake(false)">Brake</button>
+      <button type="button" (click)="downloadGlb()">Export GLB</button>
+    </div>
+  </section>
+}
