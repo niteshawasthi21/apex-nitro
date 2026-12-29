@@ -36,6 +36,7 @@ test('navigates the home screen, buys and selects a car, checks maps/levels, and
   // Map Selection & Sequential Level Progression
   await page.getByTestId('open-maps').click();
   await expect(page.getByTestId('map-city')).toBeEnabled();
+  await expect(page.getByTestId('map-noida')).toBeEnabled();
   await expect(page.getByTestId('map-desert')).toBeDisabled();
   await expect(page.getByTestId('map-jungle')).toBeDisabled();
   await page.screenshot({ path: info.outputPath('maps.png') });

@@ -1,4 +1,4 @@
-import { carById, noUpgrades, effectiveStats, performanceFor, TRACKS } from '../../core/data';
+import { carById, NOIDA_LEVEL_TRACKS, noUpgrades, effectiveStats, performanceFor, TRACKS } from '../../core/data';
 import { DT, emptyControls, Race } from './race';
 import { Track } from './track';
 
@@ -41,10 +41,12 @@ describe('Track', () => {
     for (let s = 0; s < track.length; s += 4) tightest = Math.max(tightest, Math.abs(track.sample(s).k));
     // every bend is wider than the cut-through offset, so ribbons never fold over
     expect(1 / tightest).toBeGreaterThan(60);
-    const mid = (track.shortcut.from + track.shortcut.to) / 2;
-    expect(Math.sign(track.sample(mid).k)).toBe(track.shortcut.side);
-    expect(track.corridor(mid, track.shortcut.side * track.shortcut.offset).max -
-      track.corridor(mid, track.shortcut.side * track.shortcut.offset).min).toBeCloseTo(9);
+    if (!def.rooftops) {
+      const mid = (track.shortcut.from + track.shortcut.to) / 2;
+      expect(Math.sign(track.sample(mid).k)).toBe(track.shortcut.side);
+      expect(track.corridor(mid, track.shortcut.side * track.shortcut.offset).max -
+        track.corridor(mid, track.shortcut.side * track.shortcut.offset).min).toBeCloseTo(9);
+    }
   });
 });
 
@@ -120,5 +122,82 @@ describe('Race', () => {
     run(race, 2, cruise);
     expect(race.player.airborne).toBe(false);
     expect(race.player.stunts).toBe(1);
+  });
+});
+
+describe('Noida City Rooftop Physics', () => {
+  it.each(['noida-1', 'noida-2', 'noida-3', 'noida-4', 'noida-5'])('validates jump feasibility for slowest car without Nitro on %s', (id) => {
+    const track = new Track(NOIDA_LEVEL_TRACKS[id]);
+    const kestrel = performanceFor(effectiveStats(carById('kestrel'), noUpgrades()));
+    const approach = 55; // conservative approach speed (< kestrel topSpeed 67.32)
+    expect(kestrel.topSpeed).toBeGreaterThan(approach);
+
+    for (const gap of track.gaps) {
+      const ramp = track.ramps.find((r) => Math.abs(r.s - gap.rampS) < 1)!;
+      expect(ramp).toBeDefined();
+      const vy = Math.min(20, Math.max(5.5, approach * (ramp.height / ramp.len) * 1.15));
+      const disc = vy * vy + 2 * 24 * (gap.fromElevation - gap.toElevation);
+      expect(disc).toBeGreaterThan(0);
+      const flight = (vy + Math.sqrt(disc)) / 24;
+      const reach = approach * flight;
+      expect(gap.to - gap.from).toBeLessThan(reach * 0.78);
+      // checkpoints must sit on terraces, never inside gaps
+      for (const cp of track.checkpoints) {
+        expect(track.gapAt(cp)).toBeNull();
+      }
+    }
+  });
+
+  it.each(['noida-1', 'noida-2', 'noida-3', 'noida-4', 'noida-5'])('completes a full %s race with AI opponents, ramps, and surface-crossing landings', (id) => {
+    const kestrel = carById('kestrel');
+    const race = new Race({
+      track: new Track(NOIDA_LEVEL_TRACKS[id]),
+      laps: 1,
+      skill: 0.94,
+      player: { carId: kestrel.id, paint: '#fff', perf: performanceFor(effectiveStats(kestrel, noUpgrades())) },
+      rivals: Array.from({ length: 5 }, () => ({ carId: 'kestrel', paint: '#000' })),
+      random: seeded(),
+    });
+    for (let step = 0; step < 220 / DT && !race.racers.every((r) => r.finished); step++) {
+      race.step({ ...race.drive(race.player, 0) });
+    }
+    expect(race.racers.filter((r) => r.finished).length).toBe(race.racers.length);
+    expect(race.player.penaltyTime).toBe(0);
+  });
+
+  it('detects undershoot/missed jump, respawns safely on next terrace with +3s penalty, and applies penalty to standings', () => {
+    const kestrel = carById('kestrel');
+    const race = new Race({
+      track: new Track(NOIDA_LEVEL_TRACKS['noida-1']),
+      laps: 1,
+      skill: 0.94,
+      player: { carId: kestrel.id, paint: '#fff', perf: performanceFor(effectiveStats(kestrel, noUpgrades())) },
+      rivals: [{ carId: 'kestrel', paint: '#000' }],
+      random: seeded(),
+    });
+    race.countdown = 0;
+    const gap = race.track.gaps[0];
+    const p = race.player;
+    // Enter gap too slowly without hitting the ramp (drive straight off edge at 12 m/s)
+    p.dist = gap.from - 1;
+    p.d = 0;
+    p.speed = 12;
+    const prevCheck = p.nextCheckpoint;
+    run(race, 2.0, { ...emptyControls(), throttle: false });
+    expect(p.penaltyTime).toBe(3);
+    expect(p.dist).toBeGreaterThanOrEqual(gap.respawnS);
+    expect(p.grace).toBeGreaterThan(0);
+    expect(p.airborne).toBe(false);
+    expect(p.nextCheckpoint).toBe(prevCheck); // did not skip checkpoints
+
+    // Verify penalty affects final standings
+    const rival = race.racers.find((r) => !r.isPlayer)!;
+    p.finished = true;
+    p.rawFinishTime = 50;
+    p.finishTime = 50 + p.penaltyTime; // 53
+    rival.finished = true;
+    rival.rawFinishTime = 51.5;
+    rival.finishTime = 51.5;
+    expect(race.standings()[0]).toBe(rival);
   });
 });

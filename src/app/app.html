@@ -115,7 +115,13 @@
     @if (result(); as r) {
       <main class="screen center dim anim-in" data-testid="results">
         <h1 class="rank" [class.podium]="r.position <= 3">{{ ordinal(r.position) }}</h1>
-        <p class="tagline">{{ r.event.name }} · {{ formatTime(r.time) }} {{ r.best ? '· NEW BEST' : '' }}</p>
+        <p class="tagline">
+          {{ r.event.name }} · {{ formatTime(r.time) }}
+          @if (r.penaltyTime > 0) {
+            (Raw {{ formatTime(r.rawTime) }} + {{ r.penaltyTime.toFixed(1) }}s penalty)
+          }
+          {{ r.best ? '· NEW BEST' : '' }}
+        </p>
         @if (r.newlyUnlockedMap; as mapId) {
           <div class="unlock-banner panel" data-testid="results-map-unlock">
             <strong>NEW MAP UNLOCKED!</strong>

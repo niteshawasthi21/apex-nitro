@@ -103,7 +103,28 @@ export function performanceFor(s: Stats): Performance {
   };
 }
 
-export type Biome = 'city' | 'desert' | 'mountain' | 'snow' | 'jungle';
+export type Biome = 'city' | 'desert' | 'mountain' | 'snow' | 'jungle' | 'noida';
+
+export type TerraceKind = 'residential' | 'industrial' | 'commercial' | 'construction';
+
+export interface RooftopGapSpec {
+  /** Fraction (0..1) along the loop where the gap starts. */
+  at: number;
+  /** Gap width in metres. */
+  width: number;
+  /** Elevation (m) of the destination terrace after this gap. */
+  toElevation: number;
+  /** Building type of the destination terrace. */
+  kind: TerraceKind;
+  rampLen: number;
+  rampHeight: number;
+  rampHalf: number;
+}
+
+export interface RooftopLayout {
+  baseElevation: number;
+  gaps: RooftopGapSpec[];
+}
 
 export interface TrackDef {
   id: string;
@@ -116,6 +137,7 @@ export interface TrackDef {
   /** [harmonic, amplitude, phase] applied to the radius of the loop. */
   shape: [number, number, number][];
   hills: [number, number, number][];
+  rooftops?: RooftopLayout;
 }
 
 export const TRACKS: TrackDef[] = [
@@ -209,7 +231,139 @@ export const TRACKS: TrackDef[] = [
       [4, 5, 0.6],
     ],
   },
+  {
+    id: 'noida',
+    name: 'Noida City',
+    subtitle: 'Skyline Rooftops',
+    biome: 'noida',
+    blurb: 'Hazy winter sprint across elevated building terraces, industrial sheds, and sky-gaps.',
+    accent: '#f59e0b',
+    radius: 520,
+    shape: [
+      [2, 0.12, 0.6],
+      [3, 0.06, 1.8],
+    ],
+    hills: [],
+    rooftops: {
+      baseElevation: 32,
+      gaps: [
+        { at: 0.16, width: 18, toElevation: 32, kind: 'industrial', rampLen: 14, rampHeight: 3.0, rampHalf: 7.0 },
+        { at: 0.38, width: 20, toElevation: 30, kind: 'residential', rampLen: 14, rampHeight: 3.0, rampHalf: 7.0 },
+        { at: 0.60, width: 18, toElevation: 33, kind: 'commercial', rampLen: 14, rampHeight: 3.2, rampHalf: 7.0 },
+        { at: 0.82, width: 20, toElevation: 32, kind: 'residential', rampLen: 14, rampHeight: 3.0, rampHalf: 7.0 },
+      ],
+    },
+  },
 ];
+
+export const NOIDA_LEVEL_TRACKS: Record<string, TrackDef> = {
+  'noida-1': TRACKS.find((t) => t.id === 'noida')!,
+  'noida-2': {
+    id: 'noida',
+    name: 'Noida City',
+    subtitle: 'Sector Hop',
+    biome: 'noida',
+    blurb: 'Mixed residential and blue-roof industrial terraces with 4m elevation shifts.',
+    accent: '#f59e0b',
+    radius: 540,
+    shape: [
+      [2, 0.14, 1.1],
+      [3, 0.07, 2.2],
+    ],
+    hills: [],
+    rooftops: {
+      baseElevation: 32,
+      gaps: [
+        { at: 0.14, width: 20, toElevation: 28, kind: 'industrial', rampLen: 14, rampHeight: 3.0, rampHalf: 6.5 },
+        { at: 0.31, width: 22, toElevation: 32, kind: 'residential', rampLen: 14, rampHeight: 3.4, rampHalf: 6.5 },
+        { at: 0.49, width: 20, toElevation: 35, kind: 'commercial', rampLen: 14, rampHeight: 3.4, rampHalf: 6.5 },
+        { at: 0.72, width: 22, toElevation: 30, kind: 'industrial', rampLen: 14, rampHeight: 3.0, rampHalf: 6.5 },
+        { at: 0.88, width: 20, toElevation: 32, kind: 'residential', rampLen: 14, rampHeight: 3.2, rampHalf: 6.5 },
+      ],
+    },
+  },
+  'noida-3': {
+    id: 'noida',
+    name: 'Noida City',
+    subtitle: 'Haze Sprint',
+    biome: 'noida',
+    blurb: 'Commercial towers and staggered rooftop drops through winter morning fog.',
+    accent: '#f59e0b',
+    radius: 560,
+    shape: [
+      [2, 0.15, 0.3],
+      [4, 0.05, 1.5],
+    ],
+    hills: [],
+    rooftops: {
+      baseElevation: 34,
+      gaps: [
+        { at: 0.12, width: 22, toElevation: 29, kind: 'industrial', rampLen: 14, rampHeight: 3.1, rampHalf: 6.0 },
+        { at: 0.27, width: 22, toElevation: 33, kind: 'commercial', rampLen: 14, rampHeight: 4.2, rampHalf: 6.0 },
+        { at: 0.44, width: 24, toElevation: 37, kind: 'commercial', rampLen: 14, rampHeight: 4.2, rampHalf: 6.0 },
+        { at: 0.59, width: 22, toElevation: 32, kind: 'residential', rampLen: 14, rampHeight: 3.0, rampHalf: 6.0 },
+        { at: 0.75, width: 24, toElevation: 30, kind: 'construction', rampLen: 14, rampHeight: 3.1, rampHalf: 6.0 },
+        { at: 0.89, width: 22, toElevation: 34, kind: 'residential', rampLen: 14, rampHeight: 4.2, rampHalf: 6.0 },
+      ],
+    },
+  },
+  'noida-4': {
+    id: 'noida',
+    name: 'Noida City',
+    subtitle: 'Skyline Leap',
+    biome: 'noida',
+    blurb: 'Construction kickers and high-elevation commercial rooftop jumps.',
+    accent: '#f59e0b',
+    radius: 580,
+    shape: [
+      [2, 0.16, 2.0],
+      [3, 0.08, 0.7],
+    ],
+    hills: [],
+    rooftops: {
+      baseElevation: 34,
+      gaps: [
+        { at: 0.11, width: 24, toElevation: 30, kind: 'construction', rampLen: 14, rampHeight: 3.2, rampHalf: 5.5 },
+        { at: 0.24, width: 24, toElevation: 34, kind: 'commercial', rampLen: 14, rampHeight: 4.2, rampHalf: 5.5 },
+        { at: 0.39, width: 25, toElevation: 38, kind: 'commercial', rampLen: 14, rampHeight: 4.2, rampHalf: 5.5 },
+        { at: 0.53, width: 24, toElevation: 32, kind: 'industrial', rampLen: 14, rampHeight: 3.0, rampHalf: 5.5 },
+        { at: 0.65, width: 25, toElevation: 36, kind: 'construction', rampLen: 14, rampHeight: 4.2, rampHalf: 5.5 },
+        { at: 0.78, width: 24, toElevation: 30, kind: 'residential', rampLen: 14, rampHeight: 3.1, rampHalf: 5.5 },
+        { at: 0.90, width: 24, toElevation: 34, kind: 'residential', rampLen: 14, rampHeight: 4.2, rampHalf: 5.5 },
+      ],
+    },
+  },
+  'noida-5': {
+    id: 'noida',
+    name: 'Noida City',
+    subtitle: 'Noida Crown',
+    biome: 'noida',
+    blurb: 'Full 8-gap high-speed rooftop circuit across every sector of Noida.',
+    accent: '#f59e0b',
+    radius: 600,
+    shape: [
+      [2, 0.17, 1.4],
+      [3, 0.09, 2.6],
+      [5, 0.03, 0.5],
+    ],
+    hills: [],
+    rooftops: {
+      baseElevation: 34,
+      gaps: [
+        { at: 0.10, width: 25, toElevation: 30, kind: 'industrial', rampLen: 14, rampHeight: 3.2, rampHalf: 5.2 },
+        { at: 0.21, width: 25, toElevation: 34, kind: 'construction', rampLen: 14, rampHeight: 4.2, rampHalf: 5.2 },
+        { at: 0.32, width: 26, toElevation: 38, kind: 'commercial', rampLen: 14, rampHeight: 4.2, rampHalf: 5.2 },
+        { at: 0.45, width: 25, toElevation: 33, kind: 'residential', rampLen: 14, rampHeight: 3.1, rampHalf: 5.2 },
+        { at: 0.56, width: 26, toElevation: 30, kind: 'industrial', rampLen: 14, rampHeight: 3.1, rampHalf: 5.2 },
+        { at: 0.69, width: 26, toElevation: 34, kind: 'construction', rampLen: 14, rampHeight: 4.2, rampHalf: 5.2 },
+        { at: 0.80, width: 25, toElevation: 38, kind: 'commercial', rampLen: 14, rampHeight: 4.2, rampHalf: 5.2 },
+        { at: 0.91, width: 25, toElevation: 34, kind: 'residential', rampLen: 14, rampHeight: 3.3, rampHalf: 5.2 },
+      ],
+    },
+  },
+};
+
+export const trackForEvent = (event: RaceEvent): TrackDef => NOIDA_LEVEL_TRACKS[event.id] ?? trackById(event.trackId);
 
 const LEGACY_TRACK_MAP: Record<string, string> = {
   metro: 'city',
@@ -244,6 +398,7 @@ const LEVEL_NAMES: Record<string, string[]> = {
   mountain: ['Basecamp', 'Ridge Climb', 'Switchback', 'Cloudline', 'Summit King'],
   snow: ['First Frost', 'Glacier Drift', 'Blizzard Edge', 'Aurora Sprint', 'Zero Kelvin'],
   jungle: ['Canopy Entry', 'Riverbend', 'Temple Run', 'Monsoon Dash', 'Apex Final'],
+  noida: ['Terrace Start', 'Sector Hop', 'Haze Sprint', 'Skyline Leap', 'Noida Crown'],
 };
 
 export const EVENTS: RaceEvent[] = TRACKS.flatMap((track, mIdx) => {

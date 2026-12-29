@@ -17,6 +17,7 @@ describe('Save and Progression', () => {
     expect(isCarUnlocked(s, 'kestrel')).toBe(true);
     expect(isCarUnlocked(s, 'marlin')).toBe(false);
     expect(isMapUnlocked(s, 'city')).toBe(true);
+    expect(isMapUnlocked(s, 'noida')).toBe(true);
     expect(isMapUnlocked(s, 'desert')).toBe(false);
     expect(isLevelUnlocked(s, 'city-1')).toBe(true);
     expect(isLevelUnlocked(s, 'city-2')).toBe(false);

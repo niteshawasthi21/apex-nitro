@@ -89,6 +89,10 @@ export class RaceView {
     this.landing = 1;
   }
 
+  snapCamera(): void {
+    this.snap = true;
+  }
+
   shockwave(id: number): void {
     this.vfx.shockwave(this.carPosition(id));
   }
@@ -208,7 +212,8 @@ export class RaceView {
       else if (r.nitroMode === 'boost' || r.boostPad > 0) fov = 68;
       else fov = 58 + Math.min(1, r.speed / 90) * 5;
       const back = 8.2 + (r.nitroMode === 'shockwave' ? 1.1 : 0);
-      const height = 3.15 - this.landing * 0.7;
+      const airLift = r.airborne ? 0.85 : r.ramp ? 0.35 : 0;
+      const height = 3.15 + airLift - this.landing * 0.7;
       this.tmp.set(this.focus.x - Math.sin(this.camYaw) * back, this.focus.y + height, this.focus.z - Math.cos(this.camYaw) * back);
       if (this.snap) this.camPos.copy(this.tmp);
       // spring the position, but never let the car run away from the lens
@@ -216,7 +221,8 @@ export class RaceView {
       const lag = this.camPos.distanceTo(this.tmp);
       if (lag > 2) this.camPos.lerp(this.tmp, 1 - 2 / lag);
       cam.position.copy(this.camPos);
-      this.look.set(this.focus.x + Math.sin(this.camYaw) * 5, this.focus.y + 1.1, this.focus.z + Math.cos(this.camYaw) * 5);
+      const lookY = r.airborne ? 0.55 : 1.1;
+      this.look.set(this.focus.x + Math.sin(this.camYaw) * 5, this.focus.y + lookY, this.focus.z + Math.cos(this.camYaw) * 5);
       this.camRoll += (Math.max(-0.09, Math.min(0.09, p.k * r.speed * 0.09 + r.steer * 0.025)) - this.camRoll) * damp(5, dt);
       cam.up.set(Math.sin(this.camRoll) * -Math.cos(this.camYaw), Math.cos(this.camRoll), Math.sin(this.camRoll) * Math.sin(this.camYaw));
       cam.lookAt(this.look);

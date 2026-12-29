@@ -56,7 +56,7 @@ export function defaultSave(): SaveData {
     credits: 2000,
     carId: CARS[0].id,
     unlockedCars: [CARS[0].id],
-    unlockedMaps: [TRACKS[0].id],
+    unlockedMaps: [TRACKS[0].id, 'noida'],
     completedLevels: [],
     currentLevelId: EVENTS[0].id,
     paints: {},
@@ -103,15 +103,16 @@ function migrateSave(raw: Partial<SaveData>): SaveData {
     if (pos <= 3 && eventById(id)) completedSet.add(id);
   }
 
-  const unlockedMapSet = new Set<string>([TRACKS[0].id]);
+  const unlockedMapSet = new Set<string>([TRACKS[0].id, 'noida']);
   if (Array.isArray(raw.unlockedMaps)) {
     for (const m of raw.unlockedMaps) {
       if (TRACKS.some((t) => t.id === m)) unlockedMapSet.add(m);
     }
   }
-  for (let i = 0; i < TRACKS.length - 1; i++) {
-    const fifthId = `${TRACKS[i].id}-${LEVELS_PER_MAP}`;
-    if (completedSet.has(fifthId)) unlockedMapSet.add(TRACKS[i + 1].id);
+  const campaignTracks = TRACKS.filter((t) => t.id !== 'noida');
+  for (let i = 0; i < campaignTracks.length - 1; i++) {
+    const fifthId = `${campaignTracks[i].id}-${LEVELS_PER_MAP}`;
+    if (completedSet.has(fifthId)) unlockedMapSet.add(campaignTracks[i + 1].id);
   }
 
   const unlockedCarSet = new Set<string>([CARS[0].id]);
@@ -274,15 +275,16 @@ export function applyRaceCompletion(
   let newlyUnlockedMap: string | null = null;
   let campaignCompleted = false;
 
-  if (passed && ev && ev.level === LEVELS_PER_MAP) {
-    const idx = mapIndex(ev.mapId);
-    if (idx >= 0 && idx < TRACKS.length - 1) {
-      const nextMapId = TRACKS[idx + 1].id;
+  if (passed && ev && ev.level === LEVELS_PER_MAP && ev.mapId !== 'noida') {
+    const campaignTracks = TRACKS.filter((t) => t.id !== 'noida');
+    const idx = campaignTracks.findIndex((t) => t.id === ev.mapId);
+    if (idx >= 0 && idx < campaignTracks.length - 1) {
+      const nextMapId = campaignTracks[idx + 1].id;
       if (!unlockedMapSet.has(nextMapId)) {
         unlockedMapSet.add(nextMapId);
         newlyUnlockedMap = nextMapId;
       }
-    } else if (idx === TRACKS.length - 1) {
+    } else if (idx === campaignTracks.length - 1) {
       campaignCompleted = true;
     }
   }

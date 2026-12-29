@@ -225,6 +225,7 @@ dd { margin: 0; font-weight: 700; }
 .map-thumb[data-biome='mountain'] { background: linear-gradient(135deg, #1b2838, #6b87a8); }
 .map-thumb[data-biome='snow'] { background: linear-gradient(135deg, #0d2a45, #7dd3fc); }
 .map-thumb[data-biome='jungle'] { background: linear-gradient(135deg, #0d2b20, #34d399); }
+.map-thumb[data-biome='noida'] { background: linear-gradient(135deg, #6b7682, #cfd8e3); }
 .map-badge { align-self: flex-start; background: rgba(8, 11, 18, 0.72); padding: 3px 8px; border-radius: 4px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
 .map-lock, .map-complete { align-self: flex-end; background: rgba(8, 11, 18, 0.82); padding: 3px 8px; border-radius: 4px; font-size: 12px; font-family: var(--display); }
 .map-complete { color: var(--cyan); }

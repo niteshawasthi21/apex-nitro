@@ -26,7 +26,7 @@ import {
   effectiveStats,
   performanceFor,
   RaceEvent,
-  trackById,
+  trackForEvent,
 } from '../core/data';
 import { InputState } from '../core/input';
 import { paintFor, SaveData, Settings, upgradesFor } from '../core/save';
@@ -57,11 +57,13 @@ export interface RaceResult {
   event: RaceEvent;
   position: number;
   total: number;
+  rawTime: number;
+  penaltyTime: number;
   time: number;
   knockdowns: number;
   stunts: number;
   score: number;
-  standings: { name: string; time: number; you: boolean }[];
+  standings: { name: string; time: number; penalty: number; you: boolean }[];
 }
 
 export type PopupKind = 'info' | 'nitro' | 'shock' | 'alert';
@@ -244,7 +246,7 @@ export class GameEngine {
       return { carId: rival.id, paint: rival.paints[(i + 1) % rival.paints.length] };
     });
     this.race = new Race({
-      track: new Track(trackById(event.trackId)),
+      track: new Track(trackForEvent(event)),
       laps: event.laps,
       skill: event.skill,
       player: { carId: car.id, paint: paintFor(save, car.id), perf },
@@ -342,6 +344,14 @@ export class GameEngine {
       view.impact(0.3);
       view.sparks(e.racer, 10);
     }
+    if (e.type === 'penalty') {
+      if (mine) {
+        view.snapCamera();
+        this.audio.crash(0.5);
+        popup(e.text ?? 'MISSED JUMP +3.0s', 'alert');
+      }
+      return;
+    }
     if (!mine) return;
     switch (e.type) {
       case 'nitro':
@@ -422,10 +432,10 @@ export class GameEngine {
       nitroMode: p.nitroMode,
       drifting: p.drifting,
       airborne: p.airborne,
-      time: p.finished ? p.finishTime : race.time,
+      time: p.finished ? p.finishTime : race.time + p.penaltyTime,
       countdown: race.countdown > 1 ? Math.ceil(race.countdown - 1) : 0,
       score: Math.round(p.score),
-      shortcut: s > sc.from - 170 && s < sc.from + 20 ? sc.side : 0,
+      shortcut: race.track.terraces.length === 0 && s > sc.from - 170 && s < sc.from + 20 ? sc.side : 0,
       board: near.map((r) => ({
         name: r.name,
         you: r === p,
@@ -440,13 +450,16 @@ export class GameEngine {
     const times = race.racers.map((r) => ({
       name: r.name,
       you: r === p,
-      time: r.finished ? r.finishTime : race.time + (race.totalDistance - r.dist) / (r.perf.topSpeed * 0.9),
+      penalty: r.penaltyTime,
+      time: r.finished ? r.finishTime : race.time + r.penaltyTime + (race.totalDistance - r.dist) / (r.perf.topSpeed * 0.9),
     }));
     times.sort((a, b) => a.time - b.time);
     return {
       event: this.event!,
       position: times.findIndex((t) => t.you) + 1,
       total: times.length,
+      rawTime: p.rawFinishTime || p.finishTime,
+      penaltyTime: p.penaltyTime,
       time: p.finishTime,
       knockdowns: p.knockdowns,
       stunts: p.stunts,

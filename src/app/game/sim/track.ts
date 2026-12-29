@@ -3,7 +3,7 @@
  * track space (distance `s` along the line, lateral offset `d`, positive = driver's right);
  * the renderer converts to world space with `pointAt`.
  */
-import { TrackDef } from '../../core/data';
+import { TerraceKind, TrackDef } from '../../core/data';
 
 export const HALF_WIDTH = 9;
 const STEP = 2;
@@ -53,6 +53,24 @@ export interface Corridor {
   max: number;
 }
 
+export interface TerraceSegment {
+  from: number;
+  to: number;
+  elevation: number;
+  kind: TerraceKind;
+}
+
+export interface Gap {
+  id: number;
+  from: number;
+  to: number;
+  rampS: number;
+  landS: number;
+  fromElevation: number;
+  toElevation: number;
+  respawnS: number;
+}
+
 const smooth = (a: number, b: number, v: number): number => {
   const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -68,6 +86,8 @@ export class Track {
   readonly pads: Pad[] = [];
   readonly bottles: Bottle[] = [];
   readonly checkpoints: number[];
+  readonly terraces: TerraceSegment[] = [];
+  readonly gaps: Gap[] = [];
 
   constructor(readonly def: TrackDef) {
     // 1. dense polar loop (a radius that stays positive can never cross itself)
@@ -130,8 +150,109 @@ export class Track {
     });
 
     this.shortcut = this.placeShortcut();
+    if (def.rooftops) {
+      this.buildRooftops();
+      this.checkpoints = [this.safeCheckpoint(this.length / 3), this.safeCheckpoint((this.length * 2) / 3)];
+    } else {
+      this.checkpoints = [this.length / 3, (this.length * 2) / 3];
+    }
     this.placeProps();
-    this.checkpoints = [this.length / 3, (this.length * 2) / 3];
+  }
+
+  private buildRooftops(): void {
+    const layout = this.def.rooftops!;
+    const L = this.length;
+    const sorted = [...layout.gaps].sort((a, b) => a.at - b.at);
+    let prevTo = 0;
+    let prevElev = layout.baseElevation;
+    let prevKind: TerraceKind = 'residential';
+
+    for (let i = 0; i < sorted.length; i++) {
+      const g = sorted[i];
+      const from = g.at * L;
+      const to = from + g.width;
+      this.terraces.push({ from: prevTo, to: from, elevation: prevElev, kind: prevKind });
+      const rampS = from - g.rampLen;
+      const respawnS = to + 14;
+      this.gaps.push({
+        id: i,
+        from,
+        to,
+        rampS,
+        landS: to,
+        fromElevation: prevElev,
+        toElevation: g.toElevation,
+        respawnS,
+      });
+      this.ramps.push({
+        s: rampS,
+        d: 0,
+        half: g.rampHalf,
+        len: g.rampLen,
+        height: g.rampHeight,
+        kind: 'flat',
+      });
+      prevTo = to;
+      prevElev = g.toElevation;
+      prevKind = g.kind;
+    }
+    this.terraces.push({ from: prevTo, to: L, elevation: layout.baseElevation, kind: prevKind });
+
+    // Align sample elevations with terraces so Track.pointAt matches rooftop surfaces.
+    for (let i = 0; i < this.count; i++) {
+      const s = i * this.spacing;
+      const t = this.terraceAt(s);
+      if (t) {
+        this.samples[i].y = t.elevation;
+      } else {
+        const g = this.gapAt(s)!;
+        const u = (s - g.from) / Math.max(1, g.to - g.from);
+        this.samples[i].y = g.fromElevation + (g.toElevation - g.fromElevation) * u;
+      }
+      this.samples[i].slope = 0;
+    }
+  }
+
+  private safeCheckpoint(target: number): number {
+    if (this.terraces.length === 0) return target;
+    const t = this.terraceAt(target);
+    if (t && target - t.from > 20 && t.to - target > 25) return target;
+    // Pick midpoint of the terrace nearest to target
+    let best = this.terraces[0];
+    let bestDist = Infinity;
+    for (const seg of this.terraces) {
+      const mid = (seg.from + seg.to) / 2;
+      const d = Math.abs(mid - target);
+      if (d < bestDist && seg.to - seg.from > 40) {
+        best = seg;
+        bestDist = d;
+      }
+    }
+    return (best.from + best.to) / 2;
+  }
+
+  gapAt(s: number): Gap | null {
+    if (this.gaps.length === 0) return null;
+    const v = this.wrap(s);
+    for (const g of this.gaps) {
+      if (v >= g.from && v < g.to) return g;
+    }
+    return null;
+  }
+
+  terraceAt(s: number): TerraceSegment | null {
+    if (this.terraces.length === 0) return null;
+    const v = this.wrap(s);
+    for (const t of this.terraces) {
+      if (v >= t.from && v <= t.to) return t;
+    }
+    return null;
+  }
+
+  surfaceElevation(s: number): number | null {
+    if (this.terraces.length === 0) return this.sample(s).y;
+    const t = this.terraceAt(s);
+    return t ? t.elevation : null;
   }
 
   /** The cut-through sits on the inside of the tightest bend, so it really is shorter. */
@@ -157,16 +278,24 @@ export class Track {
     const sc = this.shortcut;
     const clear = (s: number) => {
       let v = s;
-      // keep ramps and pads away from the fork itself
-      while (v > sc.from - 60 && v < sc.to + 40) v += 80;
+      // keep ramps and pads away from the fork itself, gaps, and respawn points
+      for (let tries = 0; tries < 12; tries++) {
+        v = ((v % L) + L) % L;
+        const inFork = this.terraces.length === 0 && v > sc.from - 60 && v < sc.to + 40;
+        const nearGap = this.gaps.some((g) => v > g.rampS - 25 && v < g.respawnS + 16);
+        if (!inFork && !nearGap) break;
+        v += 45;
+      }
       return v % L;
     };
-    const ramp = (f: number, d: number, kind: Ramp['kind']) =>
-      this.ramps.push({ s: clear(f * L), d, half: kind === 'barrel' ? 2.4 : 3.2, len: 13, height: 2.3, kind });
-    ramp(0.17, -3.5, 'flat');
-    ramp(0.39, 4, 'barrel');
-    ramp(0.61, 0, 'flat');
-    ramp(0.83, -4, 'barrel');
+    if (this.terraces.length === 0) {
+      const ramp = (f: number, d: number, kind: Ramp['kind']) =>
+        this.ramps.push({ s: clear(f * L), d, half: kind === 'barrel' ? 2.4 : 3.2, len: 13, height: 2.3, kind });
+      ramp(0.17, -3.5, 'flat');
+      ramp(0.39, 4, 'barrel');
+      ramp(0.61, 0, 'flat');
+      ramp(0.83, -4, 'barrel');
+    }
 
     for (const [f, d] of [
       [0.08, 3],
@@ -175,17 +304,23 @@ export class Track {
       [0.72, 5],
       [0.92, -2],
     ]) {
-      this.pads.push({ s: clear(f * L), d });
+      const s = clear(f * L);
+      if (!this.gapAt(s)) this.pads.push({ s, d });
     }
-    const mid = (sc.from + sc.to) / 2;
-    this.pads.push({ s: mid - 30, d: sc.side * sc.offset });
+    if (this.terraces.length === 0) {
+      const mid = (sc.from + sc.to) / 2;
+      this.pads.push({ s: mid - 30, d: sc.side * sc.offset });
+      for (let j = 0; j < 4; j++) this.bottles.push({ s: mid + j * 10, d: sc.side * sc.offset, kind: 'yellow' });
+    }
 
     for (let i = 0; i < 14; i++) {
       const s = clear(((i + 0.6) / 14) * L);
       const lane = [-5.5, 0, 5.5][(i * 2) % 3];
-      for (let j = 0; j < 3; j++) this.bottles.push({ s: s + j * 9, d: lane, kind: i % 4 === 1 ? 'yellow' : 'blue' });
+      for (let j = 0; j < 3; j++) {
+        const bs = s + j * 9;
+        if (!this.gapAt(bs)) this.bottles.push({ s: bs, d: lane, kind: i % 4 === 1 ? 'yellow' : 'blue' });
+      }
     }
-    for (let j = 0; j < 4; j++) this.bottles.push({ s: mid + j * 10, d: sc.side * sc.offset, kind: 'yellow' });
   }
 
   wrap(s: number): number {
@@ -224,6 +359,7 @@ export class Track {
 
   /** Lateral centre of the cut-through at s, or null outside it. */
   shortcutCentre(s: number): number | null {
+    if (this.terraces.length > 0) return null;
     const sc = this.shortcut;
     const v = this.wrap(s);
     if (v < sc.from || v > sc.to) return null;

@@ -3,7 +3,7 @@
  * No rendering, DOM or audio here: it emits events and the presentation reacts.
  */
 import { Performance, RIVAL_NAMES } from '../../core/data';
-import { Corridor, HALF_WIDTH, Ramp, Sample, Track } from './track';
+import { Corridor, Gap, HALF_WIDTH, Ramp, Sample, Track } from './track';
 
 export const DT = 1 / 60;
 export const SHOCKWAVE_BONUS = 17;
@@ -67,7 +67,10 @@ export interface Racer {
   grace: number; // collision immunity after respawn
   wallCooldown: number;
   finished: boolean;
+  rawFinishTime: number;
   finishTime: number;
+  penaltyTime: number;
+  activeJump: { gap: Gap; absY: number; prevAbsY: number; handled: boolean } | null;
   score: number;
   knockdowns: number;
   stunts: number;
@@ -97,6 +100,7 @@ export type RaceEventType =
   | 'drift'
   | 'lap'
   | 'checkpoint'
+  | 'penalty'
   | 'finish';
 
 export interface SimEvent {
@@ -172,7 +176,10 @@ export class Race {
         grace: 0,
         wallCooldown: 0,
         finished: false,
+        rawFinishTime: 0,
         finishTime: 0,
+        penaltyTime: 0,
+        activeJump: null,
         score: 0,
         knockdowns: 0,
         stunts: 0,
@@ -241,6 +248,14 @@ export class Race {
         if (ahead) r.lane = ahead.d > 0 ? ahead.d - 4.5 : ahead.d + 4.5;
       }
       targetD = r.lane;
+      if (this.track.gaps.length > 0) {
+        const s = this.track.wrap(r.dist);
+        const upcoming = this.track.gaps.find((g) => {
+          const d = g.rampS - s;
+          return d >= -5 && d < 65;
+        });
+        if (upcoming) targetD = 0;
+      }
     }
     const want = Math.atan2(targetD - r.d, 26);
     c.steer = Math.max(-1, Math.min(1, (want - r.psi) * 5 + this.track.sample(r.dist + 12, this.tmp).k * r.speed * 0.25));
@@ -335,6 +350,8 @@ export class Race {
       if (Math.abs(input.steer) < 0.1) r.psi -= r.psi * Math.min(1, DT * 5);
       const limit = r.drifting ? 0.4 : 0.3;
       r.psi = Math.max(-limit, Math.min(limit, r.psi));
+    } else if (this.track.gaps.length > 0) {
+      r.psi = Math.max(-0.3, Math.min(0.3, r.psi + r.steer * r.perf.turn * 0.22 * DT));
     }
     const slipTarget = r.drifting ? Math.sign(r.steer) * 0.42 : 0;
     r.slip += (slipTarget - r.slip) * Math.min(1, DT * 6);
@@ -352,7 +369,7 @@ export class Race {
     r.d += r.speed * Math.sin(r.psi) * DT;
 
     this.walls(r);
-    this.vertical(r, input);
+    this.vertical(r, input, prevDist);
     this.pickups(r);
     this.progress(r, prevDist);
   }
@@ -389,10 +406,10 @@ export class Race {
     }
   }
 
-  private vertical(r: Racer, input: Controls): void {
+  private vertical(r: Racer, input: Controls, prevDist: number): void {
     const track = this.track;
+    const s = track.wrap(r.dist);
     if (!r.airborne) {
-      const s = track.wrap(r.dist);
       let on: Ramp | null = null;
       for (const ramp of track.ramps) {
         const along = s - ramp.s;
@@ -409,31 +426,74 @@ export class Race {
         const offEnd = s - ramp.s > ramp.len - 0.5;
         r.airborne = true;
         r.airTime = 0;
-        r.vy = offEnd ? Math.min(17, 4 + r.speed * (ramp.height / ramp.len) * 0.8) : 0;
+        r.vy = offEnd ? Math.min(20, Math.max(5.5, r.speed * (ramp.height / ramp.len) * 1.15)) : 0;
+        const gap = track.gaps.find((g) => Math.abs(g.rampS - ramp.s) < 5) ?? track.gapAt(s);
+        if (gap) {
+          const absY = gap.fromElevation + r.y;
+          r.activeJump = { gap, absY, prevAbsY: absY, handled: false };
+        }
         if (offEnd && r.speed > 25) {
           r.spin = 0;
           r.spinning = false;
           r.roll = 0;
-          const flight = (r.vy + Math.sqrt(r.vy * r.vy + 2 * GRAVITY * r.y)) / GRAVITY;
+          const flight = (r.vy + Math.sqrt(r.vy * r.vy + 2 * GRAVITY * Math.max(0, r.y))) / GRAVITY;
           r.rollRate = ramp.kind === 'barrel' ? (Math.PI * 2) / (flight * 0.9) : 0;
           this.emit('launch', r);
         }
       } else {
-        r.y = 0;
+        const gap = track.gapAt(s);
+        if (gap) {
+          r.airborne = true;
+          r.airTime = 0;
+          r.vy = 0;
+          r.activeJump = { gap, absY: gap.fromElevation, prevAbsY: gap.fromElevation, handled: false };
+          this.emit('launch', r);
+        } else {
+          r.y = 0;
+        }
       }
       return;
     }
 
     r.airTime += DT;
     r.vy -= GRAVITY * DT;
-    r.y += r.vy * DT;
     if (input.brakePress && !r.spinning && r.spin === 0 && r.rollRate === 0 && r.y > 1) r.spinning = true;
     if (r.spinning) {
       r.spin = Math.min(Math.PI * 2, r.spin + ((Math.PI * 2) / 0.7) * DT);
       if (r.spin >= Math.PI * 2) r.spinning = false;
     }
     if (r.rollRate) r.roll = Math.min(Math.PI * 2, r.roll + r.rollRate * DT);
-    if (r.y > 0) return;
+
+    if (r.activeJump) {
+      const j = r.activeJump;
+      j.prevAbsY = j.absY;
+      j.absY += r.vy * DT;
+      const destElev = track.surfaceElevation(s);
+      const refY =
+        destElev ??
+        j.gap.fromElevation +
+          (j.gap.toElevation - j.gap.fromElevation) *
+            Math.min(1, Math.max(0, (s - j.gap.from) / Math.max(1, j.gap.to - j.gap.from)));
+      r.y = j.absY - refY;
+
+      const onDeck = destElev !== null && Math.abs(r.d) <= HALF_WIDTH + 0.5;
+      const crossedDown = onDeck && r.vy <= 0 && j.prevAbsY >= destElev - 0.35 && j.absY <= destElev + 0.1;
+      if (crossedDown) {
+        r.activeJump = null;
+        r.y = 0;
+      } else {
+        const undershot = j.absY < j.gap.toElevation - 4.0;
+        const missedLanding = destElev !== null && s >= j.gap.landS && j.absY < destElev - 0.35;
+        const offCorridor = destElev === null && Math.abs(r.d) > HALF_WIDTH + 1.5;
+        if (undershot || missedLanding || offCorridor) {
+          this.failJump(r, prevDist);
+        }
+        return;
+      }
+    } else {
+      r.y += r.vy * DT;
+      if (r.y > 0) return;
+    }
 
     // ---- touchdown
     r.y = 0;
@@ -464,6 +524,33 @@ export class Race {
     r.roll = 0;
     r.rollRate = 0;
     r.spinning = false;
+  }
+
+  private failJump(r: Racer, prevDist: number): void {
+    const j = r.activeJump;
+    if (!j || j.handled) return;
+    j.handled = true;
+    r.activeJump = null;
+    const lapBase = Math.floor(Math.max(0, r.dist) / this.track.length) * this.track.length;
+    r.dist = Math.max(r.dist, lapBase + j.gap.respawnS);
+    r.d = 0;
+    r.y = 0;
+    r.vy = 0;
+    r.psi = 0;
+    r.slip = 0;
+    r.airborne = false;
+    r.airTime = 0;
+    r.spin = 0;
+    r.spinning = false;
+    r.roll = 0;
+    r.rollRate = 0;
+    r.ramp = null;
+    r.speed = r.perf.topSpeed * 0.65;
+    r.grace = 1.8;
+    r.penaltyTime += 3.0;
+    if (!r.isPlayer) r.lane = 0;
+    this.progress(r, prevDist);
+    this.emit('penalty', r, 3, 'MISSED JUMP +3.0s');
   }
 
   private pickups(r: Racer): void {
@@ -498,8 +585,9 @@ export class Race {
     const L = this.track.length;
     if (r.dist >= this.totalDistance) {
       r.finished = true;
-      // interpolate inside the step for a fair photo finish
-      r.finishTime = this.time - DT * ((r.dist - this.totalDistance) / Math.max(0.001, r.dist - prev));
+      // interpolate inside the step for a fair photo finish, then add accumulated penalties
+      r.rawFinishTime = this.time - DT * ((r.dist - this.totalDistance) / Math.max(0.001, r.dist - prev));
+      r.finishTime = r.rawFinishTime + r.penaltyTime;
       r.nitroMode = 'off';
       this.emit('finish', r);
       return;

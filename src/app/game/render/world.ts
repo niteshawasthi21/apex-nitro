@@ -43,6 +43,7 @@ import { glowTexture } from './cars';
 const texture = (w: number, h: number, draw: (c: CanvasRenderingContext2D) => void): CanvasTexture => {
   const t = canvasTexture(w, h, draw);
   t.colorSpace = SRGBColorSpace;
+  t.anisotropy = 8;
   return t;
 };
 
@@ -127,6 +128,19 @@ const THEME: Record<
     hemi: [0x86efac, 0x14261c, 1.2],
     lamp: 0xa7f3d0,
   },
+  noida: {
+    skyTop: 0xe3ebf2,
+    horizon: 0xc9d5e0,
+    fog: 0xd2dce6,
+    ground: 0x8b8e8c,
+    rail: 0x737880,
+    neonLeft: 0xf59e0b,
+    neonRight: 0x38bdf8,
+    sun: 0xf2f6fa,
+    sunIntensity: 1.75,
+    hemi: [0xe6eef6, 0x6b7075, 1.3],
+    lamp: 0xffe0a3,
+  },
 };
 
 /** A strip that follows the road between two lateral edges. */
@@ -162,6 +176,60 @@ function ribbon(
   g.setIndex(index);
   g.computeVertexNormals();
   return g;
+}
+
+function noidaDeckTexture(): CanvasTexture {
+  const t = texture(1024, 1024, (c) => {
+    c.fillStyle = '#5a5f66';
+    c.fillRect(0, 0, 1024, 1024);
+    for (let i = 0; i < 24000; i++) {
+      const v = 74 + Math.random() * 34;
+      c.fillStyle = `rgb(${v},${v + 2},${v + 4})`;
+      c.fillRect(Math.random() * 1024, Math.random() * 1024, 2, 2);
+    }
+    c.strokeStyle = 'rgba(28, 32, 38, 0.45)';
+    c.lineWidth = 3;
+    for (let y = 0; y < 1024; y += 128) {
+      c.beginPath();
+      c.moveTo(0, y);
+      c.lineTo(1024, y);
+      c.stroke();
+    }
+    for (let x = 256; x < 1024; x += 256) {
+      c.beginPath();
+      c.moveTo(x, 0);
+      c.lineTo(x, 1024);
+      c.stroke();
+    }
+    c.fillStyle = '#e5e9f0';
+    c.fillRect(18, 0, 12, 1024);
+    c.fillRect(994, 0, 12, 1024);
+    c.fillStyle = 'rgba(255, 255, 255, 0.65)';
+    for (const x of [256, 512, 768]) {
+      for (let y = 0; y < 1024; y += 128) c.fillRect(x - 5, y + 18, 10, 68);
+    }
+  });
+  t.wrapS = t.wrapT = 1000;
+  return t;
+}
+
+function noidaGroundTexture(): CanvasTexture {
+  const t = texture(1024, 1024, (c) => {
+    c.fillStyle = '#7e786d';
+    c.fillRect(0, 0, 1024, 1024);
+    for (let i = 0; i < 600; i++) {
+      c.fillStyle = i % 3 === 0 ? 'rgba(92, 108, 78, 0.28)' : 'rgba(105, 96, 84, 0.25)';
+      c.fillRect(Math.random() * 1024, Math.random() * 1024, 24 + Math.random() * 64, 24 + Math.random() * 64);
+    }
+    c.strokeStyle = 'rgba(65, 62, 56, 0.35)';
+    c.lineWidth = 10;
+    for (let p = 128; p < 1024; p += 256) {
+      c.strokeRect(p, 32, 180, 960);
+    }
+  });
+  t.wrapS = t.wrapT = 1000;
+  t.repeat.set(22, 22);
+  return t;
 }
 
 function roadTexture(lanes: number): CanvasTexture {
@@ -203,7 +271,7 @@ export class World {
   ) {
     const biome = track.def.biome;
     const theme = THEME[biome];
-    scene.fog = new Fog(theme.fog, 90, biome === 'city' ? 620 : 800);
+    scene.fog = new Fog(theme.fog, biome === 'noida' ? 120 : 90, biome === 'city' ? 620 : biome === 'noida' ? 740 : 800);
     scene.background = new Color(theme.fog);
 
     this.group.add(new HemisphereLight(...theme.hemi));
@@ -225,7 +293,8 @@ export class World {
     else if (biome === 'desert') this.buildDesert();
     else if (biome === 'mountain') this.buildMountain();
     else if (biome === 'snow') this.buildSnow();
-    else this.buildJungle();
+    else if (biome === 'jungle') this.buildJungle();
+    else this.buildNoida();
     scene.add(this.group);
   }
 
@@ -266,14 +335,26 @@ export class World {
     const L = t.length;
     const sc = t.shortcut;
     const W = HALF_WIDTH;
-    const asphalt = new MeshStandardMaterial({ map: roadTexture(4), roughness: 0.55, metalness: 0.15, side: DoubleSide });
+    const asphalt = new MeshStandardMaterial({
+      map: t.terraces.length > 0 ? noidaDeckTexture() : roadTexture(4),
+      roughness: t.terraces.length > 0 ? 0.72 : 0.55,
+      metalness: t.terraces.length > 0 ? 0.08 : 0.15,
+      side: DoubleSide,
+    });
     const alley = new MeshStandardMaterial({ map: roadTexture(2), color: 0xb9a9ff, roughness: 0.5, side: DoubleSide });
-    this.mesh(ribbon(0, L, 3, () => [-W, 0, W, 0], t, 24), asphalt, true);
-    const centre = (s: number) => t.shortcutCentre(s) ?? 0;
-    this.mesh(ribbon(sc.from, sc.to, 2, (s) => [centre(s) - sc.half, -0.015, centre(s) + sc.half, -0.015], t, 16), alley, true);
+    if (t.terraces.length > 0) {
+      for (const seg of t.terraces) {
+        this.mesh(ribbon(seg.from, seg.to, 3, () => [-W, 0, W, 0], t, 24), asphalt, true);
+      }
+    } else {
+      this.mesh(ribbon(0, L, 3, () => [-W, 0, W, 0], t, 24), asphalt, true);
+      const centre = (s: number) => t.shortcutCentre(s) ?? 0;
+      this.mesh(ribbon(sc.from, sc.to, 2, (s) => [centre(s) - sc.half, -0.015, centre(s) + sc.half, -0.015], t, 16), alley, true);
+    }
 
     const wall = new MeshStandardMaterial({ color: theme.rail, roughness: 0.5, metalness: 0.5, side: DoubleSide });
-    const skirt = new MeshStandardMaterial({ color: 0x15161e, roughness: 0.9, side: DoubleSide });
+    const wallColor = t.terraces.length > 0 ? 0x6f747b : 0x15161e;
+    const skirt = new MeshStandardMaterial({ color: wallColor, roughness: 0.9, side: DoubleSide });
     const neon = (c: number) => new MeshBasicMaterial({ color: new Color(c).multiplyScalar(1.6), side: DoubleSide });
     const left = neon(theme.neonLeft);
     const right = neon(theme.neonRight);
@@ -285,33 +366,46 @@ export class World {
         this.mesh(ribbon(from, to, 9, (s) => [d(s), -(t.sample(s).y - d(s) * t.sample(s).bank), d(s), 0], t, 12), skirt);
       }
     };
-    // main-road edges follow the cut-through where the two are joined
-    for (const side of [-1, 1] as const) {
-      const edge = (s: number) => {
-        const c = side === sc.side ? t.shortcutCentre(s) : null;
-        const outer = c !== null && Math.abs(c) - sc.half <= W ? Math.max(W, Math.abs(c) + sc.half) : W;
-        return side * (outer + 0.15);
-      };
-      barrier(0, L, edge, side < 0 ? left : right);
-    }
-    // walls of the separated stretch
-    let from = -1;
-    let to = -1;
-    for (let s = sc.from; s <= sc.to; s += 1) {
-      const c = Math.abs(centre(s));
-      if (c - sc.half > W) {
-        if (from < 0) from = s;
-        to = s;
+    if (t.terraces.length > 0) {
+      for (const seg of t.terraces) {
+        for (const side of [-1, 1] as const) {
+          barrier(seg.from, seg.to, () => side * (W + 0.15), side < 0 ? left : right);
+        }
+      }
+    } else {
+      // main-road edges follow the cut-through where the two are joined
+      for (const side of [-1, 1] as const) {
+        const edge = (s: number) => {
+          const c = side === sc.side ? t.shortcutCentre(s) : null;
+          const outer = c !== null && Math.abs(c) - sc.half <= W ? Math.max(W, Math.abs(c) + sc.half) : W;
+          return side * (outer + 0.15);
+        };
+        barrier(0, L, edge, side < 0 ? left : right);
+      }
+      // walls of the separated stretch
+      const centre = (s: number) => t.shortcutCentre(s) ?? 0;
+      let from = -1;
+      let to = -1;
+      for (let s = sc.from; s <= sc.to; s += 1) {
+        const c = Math.abs(centre(s));
+        if (c - sc.half > W) {
+          if (from < 0) from = s;
+          to = s;
+        }
+      }
+      if (from >= 0) {
+        const at = (offset: number) => (s: number) => sc.side * (Math.abs(centre(s)) + offset);
+        barrier(from, to, at(-sc.half - 0.15), right);
+        barrier(from, to, at(sc.half + 0.15), left);
+        barrier(from, to, () => sc.side * (W + 0.15), left, false);
       }
     }
-    if (from >= 0) {
-      const at = (offset: number) => (s: number) => sc.side * (Math.abs(centre(s)) + offset);
-      barrier(from, to, at(-sc.half - 0.15), right);
-      barrier(from, to, at(sc.half + 0.15), left);
-      barrier(from, to, () => sc.side * (W + 0.15), left, false);
-    }
 
-    const ground = new Mesh(new PlaneGeometry(4000, 4000), new MeshStandardMaterial({ color: theme.ground, roughness: 1 }));
+    const groundMat =
+      t.terraces.length > 0
+        ? new MeshStandardMaterial({ map: noidaGroundTexture(), roughness: 1 })
+        : new MeshStandardMaterial({ color: theme.ground, roughness: 1 });
+    const ground = new Mesh(new PlaneGeometry(4000, 4000), groundMat);
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = -0.2;
     this.group.add(ground);
@@ -386,16 +480,25 @@ export class World {
   private buildRampsAndPads(): CanvasTexture {
     const t = this.track;
     const chevrons = (color: string, bg: string) =>
-      texture(128, 256, (c) => {
+      texture(512, 512, (c) => {
         c.fillStyle = bg;
-        c.fillRect(0, 0, 128, 256);
+        c.fillRect(0, 0, 512, 512);
+        // hazard side borders
+        c.fillStyle = '#f59e0b';
+        c.fillRect(0, 0, 26, 512);
+        c.fillRect(486, 0, 26, 512);
+        c.fillStyle = '#11141a';
+        for (let y = 0; y < 512; y += 64) {
+          c.fillRect(0, y, 26, 32);
+          c.fillRect(486, y, 26, 32);
+        }
         c.strokeStyle = color;
-        c.lineWidth = 16;
-        for (let y = 20; y < 280; y += 64) {
+        c.lineWidth = 38;
+        for (let y = 40; y < 540; y += 128) {
           c.beginPath();
-          c.moveTo(10, y + 30);
-          c.lineTo(64, y - 8);
-          c.lineTo(118, y + 30);
+          c.moveTo(64, y + 64);
+          c.lineTo(256, y - 18);
+          c.lineTo(448, y + 64);
           c.stroke();
         }
       });
@@ -619,6 +722,95 @@ export class World {
       ruins.push(new Matrix4().compose(v, this.q, new Vector3(s, s * (0.8 + Math.random()), s)));
     }
     this.instanced(new BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new MeshStandardMaterial({ color: 0x526356, roughness: 0.95 }), ruins);
+    this.q.identity();
+  }
+
+  private buildNoida(): void {
+    const box = new BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+    // High-resolution residential high-rise facade with balconies, mullions & warm rooms
+    const facade = texture(512, 1024, (c) => {
+      c.fillStyle = '#b8c0c8';
+      c.fillRect(0, 0, 512, 1024);
+      for (let y = 16; y < 1024; y += 44) {
+        // concrete floor slab band
+        c.fillStyle = '#9aa3ad';
+        c.fillRect(0, y - 8, 512, 8);
+        for (let x = 20; x < 492; x += 68) {
+          // recessed window + balcony
+          const r = Math.random();
+          c.fillStyle = r > 0.85 ? '#e8d8b0' : r > 0.3 ? '#3b4652' : '#536270';
+          c.fillRect(x, y + 4, 48, 26);
+          c.fillStyle = '#7b8591';
+          c.fillRect(x - 2, y + 26, 52, 6);
+        }
+      }
+    });
+    const towers: Matrix4[] = [];
+    const crowns: Matrix4[] = [];
+    for (const v of this.spots(150, 42, 230, 32)) {
+      const w = 16 + Math.random() * 10;
+      const h = 58 + Math.random() * 48;
+      const d = 16 + Math.random() * 10;
+      this.q.setFromAxisAngle(this.up, Math.random() * 1.2);
+      towers.push(new Matrix4().compose(v, this.q, new Vector3(w, h, d)));
+      crowns.push(new Matrix4().compose(new Vector3(v.x, h, v.z), this.q, new Vector3(w * 0.45, 4.5, d * 0.45)));
+    }
+    this.instanced(box, new MeshStandardMaterial({ map: facade, roughness: 0.82 }), towers);
+    this.instanced(box, new MeshStandardMaterial({ color: 0x7a828c, roughness: 0.9 }), crowns);
+
+    // Ground-level industrial blue-roofed sheds with corrugated texture
+    const blueRoof = texture(256, 256, (c) => {
+      c.fillStyle = '#2f6fb3';
+      c.fillRect(0, 0, 256, 256);
+      c.fillStyle = '#245891';
+      for (let x = 0; x < 256; x += 12) c.fillRect(x, 0, 4, 256);
+    });
+    const sheds: Matrix4[] = [];
+    const shedRoofs: Matrix4[] = [];
+    for (const v of this.spots(110, 22, 140, 22)) {
+      const w = 18 + Math.random() * 16;
+      const d = 14 + Math.random() * 14;
+      const h = 7 + Math.random() * 5;
+      this.q.setFromAxisAngle(this.up, Math.random() * 3);
+      sheds.push(new Matrix4().compose(v, this.q, new Vector3(w, h, d)));
+      shedRoofs.push(new Matrix4().compose(new Vector3(v.x, h, v.z), this.q, new Vector3(w + 0.8, 0.9, d + 0.8)));
+    }
+    this.instanced(box, new MeshStandardMaterial({ color: 0x93969b, roughness: 0.92 }), sheds);
+    this.instanced(box, new MeshStandardMaterial({ map: blueRoof, roughness: 0.5, metalness: 0.3 }), shedRoofs);
+
+    // Ground-level trees along Noida service lanes
+    const trunks: Matrix4[] = [];
+    const foliage: Matrix4[] = [];
+    for (const v of this.spots(160, 20, 120, 18)) {
+      const h = 5 + Math.random() * 4;
+      trunks.push(new Matrix4().compose(v, this.q.identity(), new Vector3(0.7, h * 0.55, 0.7)));
+      foliage.push(new Matrix4().compose(new Vector3(v.x, h * 0.85, v.z), this.q.identity(), new Vector3(3.2, 2.8, 3.2)));
+    }
+    this.instanced(new CylinderGeometry(0.25, 0.35, 1, 6).translate(0, 0.5, 0), new MeshStandardMaterial({ color: 0x4f3c2a, roughness: 1 }), trunks);
+    this.instanced(new IcosahedronGeometry(1, 1), new MeshStandardMaterial({ color: 0x3b5c42, roughness: 0.9, flatShading: true }), foliage);
+
+    // Rooftop parapet pillars & water tanks along each terrace edge
+    const tanks: Matrix4[] = [];
+    const hvac: Matrix4[] = [];
+    for (const seg of this.track.terraces) {
+      for (let s = seg.from + 25; s < seg.to - 25; s += 42) {
+        const side = Math.floor(s / 42) % 2 ? 1 : -1;
+        const pos = new Vector3();
+        this.track.pointAt(s, side * (HALF_WIDTH + 1.4), 0, pos);
+        if (Math.floor(s) % 2 === 0) {
+          tanks.push(new Matrix4().compose(pos, this.q.identity(), new Vector3(1.1, 1.8, 1.1)));
+        } else {
+          hvac.push(new Matrix4().compose(pos, this.q.identity(), new Vector3(1.6, 1.1, 2.2)));
+        }
+      }
+    }
+    this.instanced(new CylinderGeometry(1, 1, 1, 12).translate(0, 0.5, 0), new MeshStandardMaterial({ color: 0x16191f, roughness: 0.55 }), tanks);
+    this.instanced(box, new MeshStandardMaterial({ color: 0x9aa2ab, roughness: 0.65, metalness: 0.3 }), hvac);
+
+    // Distant iconic water tower silhouette
+    const wt = new Mesh(new CylinderGeometry(4.5, 2.4, 48, 12), new MeshStandardMaterial({ color: 0x9aa2ab, roughness: 0.9 }));
+    wt.position.set(220, 24, -380);
+    this.group.add(wt);
     this.q.identity();
   }
 
